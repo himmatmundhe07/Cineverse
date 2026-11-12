@@ -1,0 +1,58 @@
+# ── Dependencies ──
+node_modules/
+*/node_modules/
+
+# ── Environment & Secrets ──
+.env
+.env.*
+.env*.local
+*.env
+*.env.local
+!.env.example
+!*/.env.example
+
+# ── Expo & Build Artifacts ──
+.expo/
+*/.expo/
+dist/
+*/dist/
+web-build/
+*/web-build/
+expo-env.d.ts
+*/expo-env.d.ts
+
+# ── Keys & Credentials ──
+*.pem
+*.key
+*.jks
+*.keystore
+*.p8
+*.p12
+*.mobileprovision
+
+# ── Native generated folders ──
+/ios
+/android
+*/ios
+*/android
+.kotlin/
+*/.kotlin/
+
+# ── Logs & Debug ──
+logs/
+*.log
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# ── TypeScript & IDE ──
+*.tsbuildinfo
+.vscode/
+.idea/
+
+# ── OS Files ──
+.DS_Store
+Thumbs.db
+
+create_commits.ps1
+
