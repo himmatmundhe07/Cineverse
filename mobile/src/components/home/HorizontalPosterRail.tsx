@@ -1,0 +1,267 @@
+import React from 'react';
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  StyleSheet,
+  Image,
+  FlatList,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { Colors, Typography, Layout } from '../../constants';
+import { MediaCard } from '../../types';
+import { formatInterestedCount } from '../../utils/formatters';
+
+const CARD_WIDTH = 120;
+const CARD_HEIGHT = CARD_WIDTH / Layout.posterAspectRatio; // 180
+
+interface HorizontalPosterRailProps {
+  data: MediaCard[];
+  onPressCard: (item: MediaCard) => void;
+  headerIcon?: React.ReactNode;
+  headerTitle: string;
+  showHypeCount?: boolean;
+  showRating?: boolean;
+  rightAction?: React.ReactNode;
+}
+
+export function HorizontalPosterRail({
+  data,
+  onPressCard,
+  headerIcon,
+  headerTitle,
+  showHypeCount = false,
+  showRating = false,
+  rightAction,
+}: HorizontalPosterRailProps) {
+  const renderItem = ({ item }: { item: MediaCard }) => {
+    const posterUri = item.posterPath
+      ? item.posterPath.startsWith('http')
+        ? item.posterPath
+        : `https://image.tmdb.org/t/p/w342${item.posterPath}`
+      : null;
+
+    return (
+      <TouchableOpacity
+        style={styles.card}
+        onPress={() => onPressCard(item)}
+        activeOpacity={0.85}
+      >
+        <View style={styles.posterWrapper}>
+          {posterUri ? (
+            <Image
+              source={{ uri: posterUri }}
+              style={styles.poster}
+              resizeMode="cover"
+            />
+          ) : (
+            <View style={[styles.poster, styles.posterPlaceholder]}>
+              <Ionicons name="film-outline" size={24} color="#666" />
+            </View>
+          )}
+
+          {/* Industry tag badge */}
+          {item.industry && (
+            <View style={styles.industryBadge}>
+              <Text style={styles.industryBadgeText}>
+                {getIndustryShort(item.industry)}
+              </Text>
+            </View>
+          )}
+        </View>
+
+        <Text style={styles.title} numberOfLines={2}>
+          {item.title}
+        </Text>
+
+        {showHypeCount && item.communityStats?.interestedCount > 0 && (
+          <View style={styles.statRow}>
+            <Ionicons name="flame" size={12} color="#FF6B2C" />
+            <Text style={styles.hypeText}>
+              {formatInterestedCount(item.communityStats.interestedCount)}
+            </Text>
+          </View>
+        )}
+
+        {showRating && item.communityStats?.averageStars > 0 && (
+          <View style={styles.statRow}>
+            <Ionicons name="star" size={11} color="#F59E0B" />
+            <Text style={styles.ratingText}>
+              {item.communityStats.averageStars.toFixed(1)}
+            </Text>
+          </View>
+        )}
+      </TouchableOpacity>
+    );
+  };
+
+  return (
+    <View style={styles.container}>
+      <View style={styles.header}>
+        <View style={styles.headerLeft}>
+          {headerIcon}
+          <Text style={styles.headerTitle}>{headerTitle}</Text>
+        </View>
+        {rightAction}
+      </View>
+
+      {data.length === 0 ? (
+        // Empty state: exactly 4 empty movie slots matching user requirement
+        <View style={styles.emptyRow}>
+          {[1, 2, 3, 4].map((slot) => (
+            <View key={slot} style={styles.emptySlotCard}>
+              <View style={styles.emptySlotPoster}>
+                <Ionicons name="film-outline" size={24} color="#45415C" />
+                <Text style={styles.emptySlotText}>Slot {slot}</Text>
+              </View>
+              <View style={styles.emptySlotBar} />
+            </View>
+          ))}
+        </View>
+      ) : (
+        <FlatList
+          data={data}
+          renderItem={renderItem}
+          keyExtractor={(item) => item._id}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.listContent}
+        />
+      )}
+    </View>
+  );
+}
+
+function getIndustryShort(industry: string): string {
+  const map: Record<string, string> = {
+    Bollywood: 'HI',
+    Tollywood: 'TE',
+    Kollywood: 'TA',
+    Mollywood: 'ML',
+    Sandalwood: 'KN',
+    Marathi: 'MR',
+    Bengali: 'BN',
+    Hollywood: 'EN',
+    Korean: 'KO',
+    Japanese: 'JA',
+  };
+  return map[industry] || 'IN';
+}
+
+const styles = StyleSheet.create({
+  container: {
+    marginBottom: Layout.spacing.xl,
+  },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: Layout.screenPaddingH,
+    marginBottom: Layout.spacing.md,
+  },
+  headerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  headerTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    letterSpacing: 0.3,
+  },
+  listContent: {
+    paddingHorizontal: Layout.screenPaddingH,
+    gap: Layout.spacing.md,
+  },
+  card: {
+    width: CARD_WIDTH,
+  },
+  posterWrapper: {
+    borderRadius: Layout.radius.lg,
+    overflow: 'hidden',
+    marginBottom: Layout.spacing.sm,
+    position: 'relative',
+  },
+  poster: {
+    width: CARD_WIDTH,
+    height: CARD_HEIGHT,
+    backgroundColor: '#161324',
+  },
+  posterPlaceholder: {
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#161324',
+  },
+  industryBadge: {
+    position: 'absolute',
+    top: 6,
+    left: 6,
+    backgroundColor: 'rgba(0,0,0,0.65)',
+    borderRadius: Layout.radius.sm,
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+  },
+  industryBadgeText: {
+    fontSize: 10,
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
+  title: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#FFFFFF',
+    lineHeight: 17,
+  },
+  statRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 3,
+  },
+  hypeText: {
+    fontSize: 11,
+    color: '#FF6B2C',
+    fontWeight: '600',
+  },
+  ratingText: {
+    fontSize: 11,
+    color: '#F59E0B',
+    fontWeight: '600',
+  },
+
+  // ── 4 Empty Slots Styling ──────────────────────────────────────
+  emptyRow: {
+    flexDirection: 'row',
+    paddingHorizontal: Layout.screenPaddingH,
+    gap: Layout.spacing.md,
+  },
+  emptySlotCard: {
+    width: CARD_WIDTH,
+  },
+  emptySlotPoster: {
+    width: CARD_WIDTH,
+    height: CARD_HEIGHT,
+    backgroundColor: '#100D1C',
+    borderRadius: Layout.radius.lg,
+    borderWidth: 1,
+    borderColor: '#231E38',
+    borderStyle: 'dashed',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: Layout.spacing.sm,
+  },
+  emptySlotText: {
+    fontSize: 11,
+    color: '#5C5778',
+    fontWeight: '600',
+  },
+  emptySlotBar: {
+    height: 10,
+    width: '70%',
+    backgroundColor: '#181429',
+    borderRadius: 4,
+  },
+});
+
