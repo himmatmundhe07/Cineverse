@@ -102,5 +102,12 @@ npx expo start
 
 ---
 
+## 🚀 Release v1.0.0 Notes (Nov 29, 2026)
+- **Zero-Latency Global State Sync:** Unified collection actions, watch states, and user reviews across all mobile screens and backend datastores.
+- **TMDB Automated Synchronization:** Multi-season TV and theatrical release calendar with dynamic "Talk of the Town" scoring.
+- **Standalone Android APK & AAB Ready:** Pre-configured EAS build profiles with production app icons, splash screens, and video reveal animations.
+
+---
+
 ## 📜 License
 This project is licensed under the MIT License.
