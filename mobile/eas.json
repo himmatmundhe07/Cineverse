@@ -9,12 +9,18 @@
     },
     "preview": {
       "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://cineverse-eu3r.onrender.com/api"
+      },
       "android": {
         "buildType": "apk"
       }
     },
     "production": {
       "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://cineverse-eu3r.onrender.com/api"
+      },
       "android": {
         "buildType": "app-bundle"
       }

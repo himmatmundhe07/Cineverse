@@ -3,10 +3,15 @@ import Constants from 'expo-constants';
 import { storage } from '../utils/storage';
 
 // Compute the API Base URL:
-// 1. If on Web, use localhost:5000/api.
-// 2. Auto-detect the host IP from Expo Metro (e.g. 192.168.1.69), so it works dynamically!
-// 3. Fallback to EXPO_PUBLIC_API_URL or current LAN IP.
+// 1. Explicit production / environment variable (always preferred)
+// 2. On Web, default to localhost:5000/api
+// 3. Auto-detect host IP from Expo Metro bundler during local development
+// 4. Fallback to localhost:5000/api
 const getBaseUrl = (): string => {
+  if (process.env.EXPO_PUBLIC_API_URL) {
+    return process.env.EXPO_PUBLIC_API_URL;
+  }
+
   if (Platform.OS === 'web') {
     return 'http://localhost:5000/api';
   }
@@ -20,11 +25,7 @@ const getBaseUrl = (): string => {
     }
   }
 
-  if (process.env.EXPO_PUBLIC_API_URL) {
-    return process.env.EXPO_PUBLIC_API_URL;
-  }
-
-  return 'http://192.168.1.188:5000/api';
+  return 'http://localhost:5000/api';
 };
 
 export const API_BASE_URL = getBaseUrl();
