@@ -1,19 +1,67 @@
-import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Alert } from 'react-native';
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  View,
+  StyleSheet,
+  Alert,
+  Modal,
+  Text,
+  TouchableOpacity,
+  TextInput,
+  ActivityIndicator,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Typography, Layout } from '../../src/constants';
 import { useAuth } from '../../src/context/AuthContext';
+import { useUserActivity } from '../../src/context/UserActivityContext';
+import { accountService, UserProfileStats } from '../../src/services/accountService';
+import { AccountMenu } from '../../src/components/account/AccountMenu';
+import { MyProfileView } from '../../src/components/account/MyProfileView';
+import { SettingsView } from '../../src/components/account/SettingsView';
+import { ContributionsView } from '../../src/components/account/ContributionsView';
+import { LegalModal } from '../../src/components/account/LegalModal';
+
+type ActiveAccountView = 'menu' | 'profile' | 'reviews' | 'contributions' | 'settings';
 
 export default function ProfileTab() {
-  const { user, logout } = useAuth();
+  const { user, logout, refreshProfile } = useAuth();
+  const { profileVersion, triggerProfileSync } = useUserActivity();
 
-  const handleSignOut = () => {
-    Alert.alert('Sign Out', 'Are you sure you want to sign out?', [
+  const [currentView, setCurrentView] = useState<ActiveAccountView>('menu');
+  const [legalModalType, setLegalModalType] = useState<'privacy' | 'terms' | null>(null);
+
+  // Stats cache
+  const [stats, setStats] = useState<UserProfileStats | null>(null);
+
+  // Edit Profile Modal
+  const [showEditProfileModal, setShowEditProfileModal] = useState(false);
+  const [editFullName, setEditFullName] = useState(user?.fullName || '');
+  const [editBio, setEditBio] = useState(user?.bio || '');
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+
+  const loadStats = useCallback(async () => {
+    try {
+      const res = await accountService.getProfileStats();
+      if (res.success) {
+        setStats(res.user);
+        setEditFullName(res.user.fullName);
+        setEditBio(res.user.bio || '');
+      }
+    } catch (err) {
+      console.error('Failed to load profile stats:', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadStats();
+  }, [loadStats, profileVersion]);
+
+  // ── Logout confirmation matching Screenshot 1 ───────────────────
+  const handleLogout = () => {
+    Alert.alert('Logout', 'Are you sure you want to log out of Cineverse?', [
       { text: 'Cancel', style: 'cancel' },
       {
-        text: 'Sign Out',
+        text: 'Logout',
         style: 'destructive',
         onPress: async () => {
           await logout();
@@ -23,164 +71,207 @@ export default function ProfileTab() {
     ]);
   };
 
-  const initial =
-    user?.fullName?.[0]?.toUpperCase() ||
-    user?.username?.[0]?.toUpperCase() ||
-    user?.email?.[0]?.toUpperCase() ||
-    'C';
+  // ── Save Profile Edit ───────────────────────────────────────────
+  const handleSaveProfile = async () => {
+    if (!editFullName.trim()) {
+      Alert.alert('Required', 'Full name cannot be empty');
+      return;
+    }
+
+    setIsSavingProfile(true);
+    try {
+      await accountService.updateProfile({
+        fullName: editFullName.trim(),
+        bio: editBio.trim(),
+      });
+      await refreshProfile();
+      triggerProfileSync();
+      await loadStats();
+      setShowEditProfileModal(false);
+      Alert.alert('Profile Saved', 'Your profile information has been updated.');
+    } catch (err: any) {
+      Alert.alert('Save Failed', err.message || 'Could not update profile');
+    } finally {
+      setIsSavingProfile(false);
+    }
+  };
 
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.content}>
-        <View style={styles.avatar}>
-          <Text style={styles.avatarText}>{initial}</Text>
-        </View>
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+      {/* 1. Account Navigation Menu matching Screenshot 1 */}
+      {currentView === 'menu' && (
+        <AccountMenu
+          onNavigate={(view) => {
+            if (view === 'privacy' || view === 'terms') {
+              setLegalModalType(view);
+            } else {
+              setCurrentView(view);
+            }
+          }}
+          onLogout={handleLogout}
+          onClose={() => router.replace('/(tabs)')}
+        />
+      )}
 
-        <Text style={styles.name}>
-          {user?.fullName || 'Cineverse Movie Lover'}
-        </Text>
+      {/* 2. My Profile & My Reviews matching Screenshot 2, 3, 4 */}
+      {(currentView === 'profile' || currentView === 'reviews') && (
+        <MyProfileView
+          onBack={() => setCurrentView('menu')}
+          onOpenEditProfile={() => {
+            setEditFullName(stats?.fullName || user?.fullName || '');
+            setEditBio(stats?.bio || user?.bio || '');
+            setShowEditProfileModal(true);
+          }}
+        />
+      )}
 
-        <Text style={styles.username}>
-          @{user?.username || 'cinebuff'}
-        </Text>
+      {/* 3. My Contributions */}
+      {currentView === 'contributions' && (
+        <ContributionsView onBack={() => setCurrentView('menu')} />
+      )}
 
-        <Text style={styles.email}>
-          {user?.email || ''}
-        </Text>
+      {/* 4. Settings matching Screenshot 5 */}
+      {currentView === 'settings' && (
+        <SettingsView
+          stats={stats}
+          onBack={() => setCurrentView('menu')}
+          onNavigateContributions={() => setCurrentView('contributions')}
+          onNavigatePrivacy={() => setLegalModalType('privacy')}
+          onNavigateTerms={() => setLegalModalType('terms')}
+          onProfileUpdated={loadStats}
+        />
+      )}
 
-        {user?.age ? (
-          <View style={styles.tag}>
-            <Text style={styles.tagText}>Age: {user.age}</Text>
+      {/* Privacy Policy & Terms of Service Viewer Modal */}
+      <LegalModal
+        type={legalModalType}
+        onClose={() => setLegalModalType(null)}
+      />
+
+      {/* Edit Profile Modal */}
+      <Modal visible={showEditProfileModal} transparent animationType="slide">
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalBox}>
+            <View style={styles.modalTopRow}>
+              <Text style={styles.modalTitle}>Edit Profile</Text>
+              <TouchableOpacity onPress={() => setShowEditProfileModal(false)}>
+                <Ionicons name="close" size={24} color="#FFFFFF" />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>FULL NAME</Text>
+              <TextInput
+                style={styles.textInput}
+                value={editFullName}
+                onChangeText={setEditFullName}
+                placeholder="Your full name"
+                placeholderTextColor="#666"
+              />
+            </View>
+
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>BIO / ABOUT</Text>
+              <TextInput
+                style={[styles.textInput, styles.textArea]}
+                value={editBio}
+                onChangeText={setEditBio}
+                placeholder="Share your taste in movies and series..."
+                placeholderTextColor="#666"
+                multiline
+                numberOfLines={3}
+              />
+            </View>
+
+            <TouchableOpacity
+              style={[styles.saveBtn, isSavingProfile && styles.btnDisabled]}
+              onPress={handleSaveProfile}
+              disabled={isSavingProfile}
+              activeOpacity={0.8}
+            >
+              {isSavingProfile ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <Text style={styles.saveBtnText}>Save Profile</Text>
+              )}
+            </TouchableOpacity>
           </View>
-        ) : null}
-
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>Cineverse Account</Text>
-          <Text style={styles.cardSub}>
-            Authenticated securely with JWT & verified email address.
-          </Text>
         </View>
-
-        {/* Action Buttons for Notifications */}
-        <View style={styles.actionRow}>
-          <TouchableOpacity
-            style={styles.actionBtn}
-            onPress={() => router.push('/notifications')}
-            activeOpacity={0.8}
-          >
-            <Ionicons name="notifications-outline" size={18} color="#FFFFFF" style={{ marginRight: 6 }} />
-            <Text style={styles.actionBtnText}>Notifications</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.actionBtn, styles.settingsBtn]}
-            onPress={() => router.push('/notification-settings')}
-            activeOpacity={0.8}
-          >
-            <Ionicons name="settings-outline" size={18} color="#A1A1AA" style={{ marginRight: 6 }} />
-            <Text style={styles.settingsBtnText}>Settings</Text>
-          </TouchableOpacity>
-        </View>
-
-        <TouchableOpacity
-          style={styles.signOutBtn}
-          onPress={handleSignOut}
-          activeOpacity={0.8}
-        >
-          <Text style={styles.signOutText}>Sign Out</Text>
-        </TouchableOpacity>
-      </View>
+      </Modal>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Colors.bg.primary },
-  content: {
+  container: {
     flex: 1,
+    backgroundColor: '#0B0B0F',
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.75)',
     justifyContent: 'center',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 24,
+    padding: 20,
   },
-  avatar: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: Colors.accent.primary,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  avatarText: { fontSize: 32, fontWeight: '800', color: '#fff' },
-  name: { ...Typography.sectionHeader, color: Colors.text.primary, fontSize: 22 },
-  username: { fontSize: 15, fontWeight: '600', color: Colors.accent.hype },
-  email: { ...Typography.body, color: Colors.text.secondary },
-  tag: {
-    backgroundColor: Colors.bg.input,
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: 12,
-    marginTop: 4,
-  },
-  tagText: { color: Colors.text.secondary, fontSize: 13, fontWeight: '600' },
-  card: {
-    backgroundColor: Colors.bg.elevated,
-    borderRadius: Layout.radius.lg,
-    padding: 16,
+  modalBox: {
+    width: '100%',
+    backgroundColor: '#13131A',
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: Colors.border.subtle,
-    width: '100%',
-    alignItems: 'center',
-    gap: 6,
-    marginVertical: 16,
+    borderColor: '#242436',
+    padding: 20,
   },
-  cardTitle: { fontSize: 15, fontWeight: '700', color: Colors.text.primary },
-  cardSub: { fontSize: 13, color: Colors.text.secondary, textAlign: 'center', lineHeight: 18 },
-  actionRow: {
+  modalTopRow: {
     flexDirection: 'row',
-    gap: 12,
-    width: '100%',
+    justifyContent: 'space-between',
+    alignItems: 'center',
     marginBottom: 16,
   },
-  actionBtn: {
-    flex: 1,
-    flexDirection: 'row',
+  modalTitle: {
+    color: '#FFFFFF',
+    fontSize: 18,
+    fontWeight: '700',
+  },
+  inputGroup: {
+    marginBottom: 16,
+  },
+  inputLabel: {
+    color: '#777788',
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+    marginBottom: 8,
+  },
+  textInput: {
+    height: 46,
+    backgroundColor: '#161622',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#262638',
+    paddingHorizontal: 12,
+    color: '#FFFFFF',
+    fontSize: 14,
+  },
+  textArea: {
+    height: 80,
+    paddingTop: 10,
+    textAlignVertical: 'top',
+  },
+  saveBtn: {
+    height: 46,
+    backgroundColor: '#A855F7',
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#1E1435',
-    borderWidth: 1,
-    borderColor: '#3B2963',
-    borderRadius: Layout.radius.lg,
-    paddingVertical: 12,
+    marginTop: 6,
   },
-  actionBtnText: {
-    fontSize: 14,
-    fontWeight: '600',
+  saveBtnText: {
     color: '#FFFFFF',
-  },
-  settingsBtn: {
-    backgroundColor: '#151320',
-    borderColor: '#262235',
-  },
-  settingsBtnText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#A1A1AA',
-  },
-  signOutBtn: {
-    backgroundColor: 'rgba(239, 68, 68, 0.15)',
-    borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.4)',
-    borderRadius: Layout.radius.lg,
-    paddingVertical: 14,
-    paddingHorizontal: 32,
-    width: '100%',
-    alignItems: 'center',
-  },
-  signOutText: {
     fontSize: 15,
     fontWeight: '700',
-    color: Colors.verdict.skipIt,
+  },
+  btnDisabled: {
+    opacity: 0.5,
   },
 });

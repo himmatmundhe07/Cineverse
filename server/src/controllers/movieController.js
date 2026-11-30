@@ -1,9 +1,13 @@
 import {
   searchMovies,
+  searchMulti,
+  searchPeople,
   getMovieDetails,
   getSeasonCredits,
   getOttWeeklySpotlights,
 } from '../services/tmdbService.js';
+import { Collection } from '../models/Collection.js';
+import User from '../models/User.js';
 import {
   getTalkOfTheTown,
   getTalkOfTheTownExplain,
@@ -36,6 +40,95 @@ export async function handleSearchMovies(req, res) {
       success: false,
       message: error.message || 'Failed to search movies',
     });
+  }
+}
+
+/**
+ * GET /api/movies/search/global?q=&category=&page=
+ * Category: 'content' | 'collections' | 'people' | 'users'
+ */
+export async function handleGlobalSearch(req, res) {
+  try {
+    const q = req.query.q || '';
+    const category = req.query.category || 'content';
+    const page = parseInt(req.query.page, 10) || 1;
+
+    if (!q.trim()) {
+      return res.json({ success: true, results: [], totalResults: 0 });
+    }
+
+    if (category === 'collections') {
+      const collections = await Collection.find({
+        visibility: 'public',
+        title: { $regex: q.trim(), $options: 'i' },
+      })
+        .populate('owner', 'fullName username picture')
+        .sort({ followerCount: -1, itemCount: -1 })
+        .limit(20)
+        .lean();
+
+      return res.json({
+        success: true,
+        category: 'collections',
+        totalResults: collections.length,
+        results: collections.map((c) => ({
+          id: c._id,
+          title: c.title,
+          description: c.description,
+          coverImageUrl: c.coverImageUrl,
+          itemCount: c.itemCount,
+          owner: c.owner,
+        })),
+      });
+    }
+
+    if (category === 'users') {
+      const users = await User.find({
+        isVerified: true,
+        $or: [
+          { username: { $regex: q.trim(), $options: 'i' } },
+          { fullName: { $regex: q.trim(), $options: 'i' } },
+        ],
+      })
+        .select('fullName username picture bio createdAt followers following')
+        .limit(20)
+        .lean();
+
+      return res.json({
+        success: true,
+        category: 'users',
+        totalResults: users.length,
+        results: users.map((u) => ({
+          _id: u._id,
+          fullName: u.fullName,
+          username: u.username,
+          picture: u.picture,
+          bio: u.bio,
+          followersCount: u.followers?.length || 0,
+          followingCount: u.following?.length || 0,
+        })),
+      });
+    }
+
+    if (category === 'people' || category === 'crew') {
+      const peopleData = await searchPeople(q, page);
+      return res.json({
+        success: true,
+        category: 'people',
+        ...peopleData,
+      });
+    }
+
+    // Default: Content (Movies, Shows, Anime via Multi Search)
+    const contentData = await searchMulti(q, page);
+    return res.json({
+      success: true,
+      category: 'content',
+      ...contentData,
+    });
+  } catch (error) {
+    console.error('[MOVIE CONTROLLER] handleGlobalSearch error:', error);
+    return res.status(500).json({ success: false, message: error.message });
   }
 }
 

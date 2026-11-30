@@ -124,10 +124,14 @@ interface UserActivityContextType {
   toggleSaveCollection: (collectionId: string) => Promise<void>;
   deleteCollection: (collectionId: string) => Promise<void>;
 
-  // ── Refresh signals (for Library tab to know when to reload) ──
+  // ── Refresh signals (for Library tab and Profile to know when to reload) ──
   watchlistVersion: number;
   historyVersion: number;
   collectionsVersion: number;
+  reviewsVersion: number;
+  profileVersion: number;
+  triggerReviewsSync: () => void;
+  triggerProfileSync: () => void;
 
   // ── Load media status for a single item ──
   loadMediaStatus: (tmdbId: number, mediaType: string) => Promise<MediaStatus>;
@@ -159,6 +163,18 @@ export const UserActivityProvider = ({ children }: { children: ReactNode }) => {
   const [savedCollections, setSavedCollections] = useState<CollectionItem[]>([]);
   const [isLoadingCollections, setIsLoadingCollections] = useState(false);
   const [collectionsVersion, setCollectionsVersion] = useState(0);
+
+  // Reviews & Profile Sync signals
+  const [reviewsVersion, setReviewsVersion] = useState(0);
+  const [profileVersion, setProfileVersion] = useState(0);
+
+  const triggerReviewsSync = useCallback(() => {
+    setReviewsVersion((v) => v + 1);
+  }, []);
+
+  const triggerProfileSync = useCallback(() => {
+    setProfileVersion((v) => v + 1);
+  }, []);
 
   // ── Helper: set per-media status in cache ──
   const setStatusFor = useCallback((tmdbId: number, mediaType: string, patch: Partial<MediaStatus>) => {
@@ -478,10 +494,14 @@ export const UserActivityProvider = ({ children }: { children: ReactNode }) => {
         toggleItemInCollection,
         toggleSaveCollection,
         deleteCollection,
-        // Versions
+        // Versions & Sync Triggers
         watchlistVersion,
         historyVersion,
         collectionsVersion,
+        reviewsVersion,
+        profileVersion,
+        triggerReviewsSync,
+        triggerProfileSync,
         // Status loader
         loadMediaStatus,
       }}

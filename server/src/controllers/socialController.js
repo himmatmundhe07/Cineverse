@@ -4,7 +4,9 @@ import { Watchlist } from '../models/Watchlist.js';
 import { Interest } from '../models/Interest.js';
 import { Collection } from '../models/Collection.js';
 import { WatchHistory } from '../models/WatchHistory.js';
+import { Contribution } from '../models/Contribution.js';
 import { createNotification } from '../services/notificationService.js';
+import { getMovieDetails } from '../services/tmdbService.js';
 
 /**
  * POST /api/social/follow/:targetUserId
@@ -1029,6 +1031,254 @@ export async function getWatchHistory(req, res) {
     });
   } catch (error) {
     console.error('[SOCIAL CONTROLLER] getWatchHistory error:', error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+/**
+ * GET /api/social/reviews/user/:userId?
+ * Retrieves genuine user reviews with filters: verdict, mediaType, search, month/year for calendar
+ */
+export async function getUserReviews(req, res) {
+  try {
+    const targetUserId = req.params.userId || (req.user ? req.user._id : null);
+    if (!targetUserId) {
+      return res.status(400).json({ success: false, message: 'User ID is required' });
+    }
+
+    const { verdict, type, q, month, year } = req.query;
+
+    const query = { user: targetUserId };
+
+    // Verdict filter (perfection, go_for_it, timepass, skip)
+    if (verdict && verdict !== 'all') {
+      const normalizedVerdict = verdict.toLowerCase().replace(/\s+/g, '_');
+      query.verdict = normalizedVerdict;
+    }
+
+    // Media type filter (movie, tv, anime)
+    if (type && type !== 'all') {
+      if (type === 'movies' || type === 'movie') {
+        query.mediaType = 'movie';
+      } else if (type === 'shows' || type === 'tv') {
+        query.mediaType = 'tv';
+      }
+    }
+
+    // Text search filter
+    if (q && q.trim()) {
+      query.movieTitle = { $regex: q.trim(), $options: 'i' };
+    }
+
+    // Calendar month & year filter
+    if (year) {
+      const numYear = parseInt(year, 10);
+      if (month) {
+        const numMonth = parseInt(month, 10);
+        const start = new Date(numYear, numMonth - 1, 1, 0, 0, 0, 0);
+        const end = new Date(numYear, numMonth, 0, 23, 59, 59, 999);
+        query.createdAt = { $gte: start, $lte: end };
+      } else {
+        const start = new Date(numYear, 0, 1, 0, 0, 0, 0);
+        const end = new Date(numYear, 11, 31, 23, 59, 59, 999);
+        query.createdAt = { $gte: start, $lte: end };
+      }
+    }
+
+    const reviews = await Review.find(query)
+      .sort({ createdAt: -1 })
+      .lean();
+
+    return res.json({
+      success: true,
+      count: reviews.length,
+      reviews,
+    });
+  } catch (error) {
+    console.error('[SOCIAL CONTROLLER] getUserReviews error:', error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+/**
+ * DELETE /api/social/reviews/:id
+ * Removes a review without modifying watch history, watch later or collection membership
+ */
+export async function deleteUserReview(req, res) {
+  try {
+    const { id } = req.params;
+    const userId = req.user._id;
+
+    const review = await Review.findOne({ _id: id, user: userId });
+    if (!review) {
+      return res.status(404).json({ success: false, message: 'Review not found or not authorized' });
+    }
+
+    await Review.deleteOne({ _id: id });
+
+    // Decrement user's reviewsCount safely
+    await User.findByIdAndUpdate(userId, { $inc: { reviewsCount: -1 } });
+
+    return res.json({
+      success: true,
+      message: 'Review deleted successfully',
+      deletedId: id,
+    });
+  } catch (error) {
+    console.error('[SOCIAL CONTROLLER] deleteUserReview error:', error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+/**
+ * PUT /api/social/reviews/:id
+ * Edits a review's rating, verdict, and content
+ */
+export async function updateUserReview(req, res) {
+  try {
+    const { id } = req.params;
+    const userId = req.user._id;
+    const { rating, verdict, content, isSpoiler } = req.body;
+
+    const review = await Review.findOne({ _id: id, user: userId });
+    if (!review) {
+      return res.status(404).json({ success: false, message: 'Review not found or not authorized' });
+    }
+
+    if (rating !== undefined) review.rating = Number(rating);
+    if (verdict) review.verdict = verdict;
+    if (content !== undefined) review.content = content.trim();
+    if (isSpoiler !== undefined) review.isSpoiler = !!isSpoiler;
+
+    await review.save();
+
+    return res.json({
+      success: true,
+      message: 'Review updated successfully',
+      review,
+    });
+  } catch (error) {
+    console.error('[SOCIAL CONTROLLER] updateUserReview error:', error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+/**
+ * GET /api/social/interest/mine
+ * Retrieves genuine upcoming titles marked as Interested by the authenticated user
+ */
+export async function getMyInterestedMedia(req, res) {
+  try {
+    const userId = req.user._id;
+    const interests = await Interest.find({ user: userId })
+      .sort({ createdAt: -1 })
+      .lean();
+
+    if (!interests.length) {
+      return res.json({ success: true, items: [] });
+    }
+
+    // Resolve detailed metadata for each title
+    const items = await Promise.all(
+      interests.map(async (item) => {
+        try {
+          const details = await getMovieDetails(item.tmdbId, item.mediaType);
+          if (!details) return null;
+
+          const releaseDate = details.releaseDate || details.firstAirDate || null;
+          // Determine release type
+          let releaseType = 'In Theatre';
+          if (item.mediaType === 'tv') {
+            releaseType = 'OTT / TV';
+          } else if (details.watchProviders?.flatrate?.length > 0) {
+            releaseType = 'OTT';
+          }
+
+          return {
+            tmdbId: item.tmdbId,
+            mediaType: item.mediaType,
+            title: details.title || details.name,
+            posterPath: details.posterPath,
+            backdropPath: details.backdropPath,
+            releaseDate,
+            releaseType,
+            voteAverage: details.voteAverage,
+            interestedAt: item.createdAt,
+          };
+        } catch {
+          return null;
+        }
+      })
+    );
+
+    const validItems = items.filter(Boolean);
+
+    return res.json({
+      success: true,
+      count: validItems.length,
+      items: validItems,
+    });
+  } catch (error) {
+    console.error('[SOCIAL CONTROLLER] getMyInterestedMedia error:', error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+/**
+ * GET /api/social/contributions/mine
+ * Retrieves the user's community contributions
+ */
+export async function getMyContributions(req, res) {
+  try {
+    const userId = req.user._id;
+    const contributions = await Contribution.find({ user: userId })
+      .sort({ createdAt: -1 })
+      .lean();
+
+    return res.json({
+      success: true,
+      count: contributions.length,
+      contributions,
+    });
+  } catch (error) {
+    console.error('[SOCIAL CONTROLLER] getMyContributions error:', error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+/**
+ * POST /api/social/contributions
+ * Submits a new user contribution (metadata correction, missing info, suggestion)
+ */
+export async function createContribution(req, res) {
+  try {
+    const userId = req.user._id;
+    const { type, mediaTitle, tmdbId, mediaType, description } = req.body;
+
+    if (!mediaTitle || !description) {
+      return res.status(400).json({
+        success: false,
+        message: 'Media title and description are required for contributions',
+      });
+    }
+
+    const contribution = await Contribution.create({
+      user: userId,
+      type: type || 'metadata_correction',
+      mediaTitle: mediaTitle.trim(),
+      tmdbId: tmdbId ? Number(tmdbId) : null,
+      mediaType: mediaType || 'movie',
+      description: description.trim(),
+      status: 'pending',
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: 'Thank you for your contribution! Our team will review it shortly.',
+      contribution,
+    });
+  } catch (error) {
+    console.error('[SOCIAL CONTROLLER] createContribution error:', error);
     return res.status(500).json({ success: false, message: error.message });
   }
 }

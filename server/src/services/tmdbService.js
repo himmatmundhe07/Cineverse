@@ -197,6 +197,94 @@ export async function searchMovies(rawQuery, page = 1) {
   });
 }
 
+// ── 5B. Search Content (Movies, Shows, Anime via Multi Search) ────────
+export async function searchMulti(rawQuery, page = 1) {
+  const normalizedQuery = (rawQuery || '').trim().toLowerCase();
+  if (!normalizedQuery) {
+    return { page: 1, totalPages: 0, totalResults: 0, results: [] };
+  }
+
+  const cacheKey = `search_multi:${normalizedQuery}:p${page}`;
+  const ramCached = ramCache.get(cacheKey);
+  if (ramCached) return { ...ramCached, fromCache: 'ram' };
+
+  return deduplicateRequest(cacheKey, async () => {
+    const tmdbData = await tmdbFetch('/search/multi', {
+      query: normalizedQuery,
+      page,
+      include_adult: false,
+      language: 'en-US',
+    });
+
+    const parsedResults = (tmdbData.results || [])
+      .filter((item) => item.media_type === 'movie' || item.media_type === 'tv')
+      .map((item) => ({
+        tmdbId: item.id,
+        mediaType: item.media_type,
+        title: item.title || item.name,
+        overview: item.overview || '',
+        posterPath: item.poster_path || null,
+        backdropPath: item.backdrop_path || null,
+        releaseDate: item.release_date || item.first_air_date || '',
+        voteAverage: item.vote_average || 0,
+        voteCount: item.vote_count || 0,
+        genreIds: item.genre_ids || [],
+      }));
+
+    const resultPayload = {
+      page: tmdbData.page || 1,
+      totalPages: tmdbData.total_pages || 1,
+      totalResults: parsedResults.length,
+      results: parsedResults,
+    };
+
+    ramCache.set(cacheKey, resultPayload);
+    return { ...resultPayload, fromCache: 'tmdb' };
+  });
+}
+
+// ── 5C. Search People (Cast & Crew via TMDB) ──────────────────────────
+export async function searchPeople(rawQuery, page = 1) {
+  const normalizedQuery = (rawQuery || '').trim().toLowerCase();
+  if (!normalizedQuery) {
+    return { page: 1, totalPages: 0, totalResults: 0, results: [] };
+  }
+
+  const cacheKey = `search_people:${normalizedQuery}:p${page}`;
+  const ramCached = ramCache.get(cacheKey);
+  if (ramCached) return { ...ramCached, fromCache: 'ram' };
+
+  return deduplicateRequest(cacheKey, async () => {
+    const tmdbData = await tmdbFetch('/search/person', {
+      query: normalizedQuery,
+      page,
+      include_adult: false,
+      language: 'en-US',
+    });
+
+    const parsedResults = (tmdbData.results || []).map((item) => ({
+      id: item.id,
+      name: item.name,
+      profilePath: item.profile_path || null,
+      knownForDepartment: item.known_for_department || 'Acting',
+      knownFor: (item.known_for || [])
+        .map((k) => k.title || k.name)
+        .filter(Boolean)
+        .join(', '),
+    }));
+
+    const resultPayload = {
+      page: tmdbData.page || 1,
+      totalPages: tmdbData.total_pages || 1,
+      totalResults: tmdbData.total_results || 0,
+      results: parsedResults,
+    };
+
+    ramCache.set(cacheKey, resultPayload);
+    return { ...resultPayload, fromCache: 'tmdb' };
+  });
+}
+
 // ── 6. Get Movie or TV Details with 2-Layer Cache ──────────────────────
 export async function getMovieDetails(tmdbId, mediaType = 'movie') {
   const numericId = Number(tmdbId);

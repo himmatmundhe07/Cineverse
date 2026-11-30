@@ -1,6 +1,7 @@
 import express from 'express';
 import {
   handleSearchMovies,
+  handleGlobalSearch,
   handleGetMovieDetails,
   handleGetSeasonCredits,
   handleGetOttWeekly,
@@ -18,6 +19,9 @@ const router = express.Router();
 // Schedule feed & day endpoints
 router.get('/schedule/day', handleGetScheduleDay);
 router.get('/schedule/feed', handleGetScheduleFeed);
+
+// Global multi-category search (Content, Collections, People, Users)
+router.get('/search/global', handleGlobalSearch);
 
 // Search movies with 2-layer caching (RAM + MongoDB 12h TTL)
 router.get('/search', handleSearchMovies);

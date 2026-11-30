@@ -2,6 +2,12 @@ import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import User from '../models/User.js';
+import { Review } from '../models/Review.js';
+import { Collection } from '../models/Collection.js';
+import { Watchlist } from '../models/Watchlist.js';
+import { WatchHistory } from '../models/WatchHistory.js';
+import { Interest } from '../models/Interest.js';
+import { Contribution } from '../models/Contribution.js';
 import { sendOtpEmail, sendPasswordResetEmail, sendWelcomeEmail } from '../services/emailService.js';
 
 // Constant dummy hash to prevent timing attacks / user enumeration on failed logins
@@ -530,5 +536,222 @@ export const resetPassword = async (req, res) => {
   } catch (error) {
     console.error('[RESET PASSWORD ERROR]', error);
     return res.status(500).json({ message: 'Server error resetting password' });
+  }
+};
+
+// ── 10. Update User Profile (Private) ──────────────────────────
+export const updateUserProfile = async (req, res) => {
+  try {
+    const user = await User.findById(req.user._id);
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+
+    const { fullName, bio, picture, age, phone } = req.body;
+
+    if (fullName && typeof fullName === 'string' && fullName.trim()) {
+      user.fullName = fullName.trim();
+    }
+    if (typeof bio === 'string') {
+      user.bio = bio.trim();
+    }
+    if (typeof picture === 'string' && picture.trim()) {
+      user.picture = picture.trim();
+    }
+    if (age !== undefined) {
+      const numAge = Number(age);
+      if (!isNaN(numAge) && numAge >= 6 && numAge <= 120) {
+        user.age = numAge;
+      }
+    }
+    if (phone !== undefined && typeof phone === 'string') {
+      user.phone = phone.trim();
+    }
+
+    const updatedUser = await user.save();
+
+    return res.json({
+      success: true,
+      message: 'Profile updated successfully',
+      user: {
+        _id: updatedUser._id,
+        fullName: updatedUser.fullName,
+        username: updatedUser.username,
+        email: updatedUser.email,
+        bio: updatedUser.bio,
+        picture: updatedUser.picture,
+        age: updatedUser.age,
+        phone: updatedUser.phone,
+        createdAt: updatedUser.createdAt,
+      },
+    });
+  } catch (error) {
+    console.error('[UPDATE PROFILE ERROR]', error);
+    return res.status(500).json({ success: false, message: 'Server error updating profile' });
+  }
+};
+
+// ── 11. Change Username (Private) ──────────────────────────────
+export const changeUsername = async (req, res) => {
+  try {
+    const { username } = req.body;
+
+    if (!username || typeof username !== 'string') {
+      return res.status(400).json({ success: false, message: 'Username is required' });
+    }
+
+    const cleanUsername = username.trim().toLowerCase();
+
+    if (cleanUsername.length < 3) {
+      return res.status(400).json({ success: false, message: 'Username must be at least 3 characters' });
+    }
+
+    if (!/^[a-z0-9_.]+$/.test(cleanUsername)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Username can only contain letters, numbers, underscores (_), and periods (.)',
+      });
+    }
+
+    // Check uniqueness (ignoring current user)
+    const existing = await User.findOne({
+      username: cleanUsername,
+      _id: { $ne: req.user._id },
+    });
+
+    if (existing) {
+      return res.status(400).json({
+        success: false,
+        message: 'Username is already taken. Please choose another.',
+      });
+    }
+
+    const user = await User.findById(req.user._id);
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+
+    user.username = cleanUsername;
+    await user.save();
+
+    return res.json({
+      success: true,
+      message: 'Username changed successfully',
+      username: user.username,
+    });
+  } catch (error) {
+    console.error('[CHANGE USERNAME ERROR]', error);
+    return res.status(500).json({ success: false, message: 'Server error changing username' });
+  }
+};
+
+// ── 12. Delete Account (Private, Destructive) ──────────────────
+export const deleteAccount = async (req, res) => {
+  try {
+    const userId = req.user._id;
+
+    // Cascade delete user's data according to data preservation and privacy rules
+    await Promise.all([
+      Review.deleteMany({ user: userId }),
+      Watchlist.deleteMany({ user: userId }),
+      WatchHistory.deleteMany({ user: userId }),
+      Collection.deleteMany({ owner: userId }),
+      Interest.deleteMany({ user: userId }),
+      Contribution.deleteMany({ user: userId }),
+      // Remove user from all others' follower/following lists
+      User.updateMany(
+        { $or: [{ followers: userId }, { following: userId }] },
+        { $pull: { followers: userId, following: userId } }
+      ),
+      User.findByIdAndDelete(userId),
+    ]);
+
+    return res.json({
+      success: true,
+      message: 'Your account and associated data have been permanently deleted.',
+    });
+  } catch (error) {
+    console.error('[DELETE ACCOUNT ERROR]', error);
+    return res.status(500).json({ success: false, message: 'Server error deleting account' });
+  }
+};
+
+// ── 13. Get Profile Stats (Genuine Database Calculation) ───────
+export const getProfileStats = async (req, res) => {
+  try {
+    const targetId = req.params.userId || req.user._id;
+
+    const user = await User.findById(targetId).select('-password -otp');
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+
+    const [reviewsCount, publicCollectionsCount] = await Promise.all([
+      Review.countDocuments({ user: targetId }),
+      Collection.countDocuments({ owner: targetId, visibility: 'public' }),
+    ]);
+
+    const isFollowing = req.user
+      ? user.followers?.some((f) => f.toString() === req.user._id.toString())
+      : false;
+
+    return res.json({
+      success: true,
+      user: {
+        _id: user._id,
+        fullName: user.fullName,
+        username: user.username,
+        email: user.email,
+        picture: user.picture,
+        bio: user.bio,
+        createdAt: user.createdAt,
+        followersCount: user.followers?.length || 0,
+        followingCount: user.following?.length || 0,
+        reviewsCount,
+        publicCollectionsCount,
+        isFollowing,
+      },
+    });
+  } catch (error) {
+    console.error('[GET PROFILE STATS ERROR]', error);
+    return res.status(500).json({ success: false, message: 'Server error fetching profile stats' });
+  }
+};
+
+// ── 14. Get Followers List (Private) ───────────────────────────
+export const getUserFollowers = async (req, res) => {
+  try {
+    const targetId = req.params.userId || req.user._id;
+    const user = await User.findById(targetId).populate('followers', 'fullName username picture bio');
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+
+    return res.json({
+      success: true,
+      followers: user.followers || [],
+    });
+  } catch (error) {
+    console.error('[GET FOLLOWERS ERROR]', error);
+    return res.status(500).json({ success: false, message: 'Server error fetching followers' });
+  }
+};
+
+// ── 15. Get Following List (Private) ───────────────────────────
+export const getUserFollowing = async (req, res) => {
+  try {
+    const targetId = req.params.userId || req.user._id;
+    const user = await User.findById(targetId).populate('following', 'fullName username picture bio');
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+
+    return res.json({
+      success: true,
+      following: user.following || [],
+    });
+  } catch (error) {
+    console.error('[GET FOLLOWING ERROR]', error);
+    return res.status(500).json({ success: false, message: 'Server error fetching following' });
   }
 };
