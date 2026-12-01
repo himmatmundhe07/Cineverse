@@ -76,6 +76,7 @@ const MovieSchema = new mongoose.Schema(
       default: [],
     },
     director: {
+      id: { type: Number, default: null },
       name: { type: String, default: '' },
       profilePath: { type: String, default: null },
     },
@@ -90,6 +91,14 @@ const MovieSchema = new mongoose.Schema(
     language: {
       type: String,
       default: 'English',
+    },
+    originalLanguage: {
+      type: String,
+      default: '',
+    },
+    status: {
+      type: String,
+      default: '',
     },
     ageRating: {
       type: String,

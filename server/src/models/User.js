@@ -136,4 +136,7 @@ userSchema.methods.matchPassword = async function (enteredPassword) {
   return await bcrypt.compare(enteredPassword, this.password);
 };
 
+userSchema.index({ isVerified: 1, username: 1 });
+userSchema.index({ isVerified: 1, fullName: 1 });
+
 export default mongoose.model('User', userSchema);
