@@ -11,9 +11,11 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router';
 import { accountService, UserProfileStats } from '../../services/accountService';
 import { useAuth } from '../../context/AuthContext';
 import { useUserActivity } from '../../context/UserActivityContext';
+import { EditProfileModal } from './EditProfileModal';
 
 interface SettingsViewProps {
   stats: UserProfileStats | null;
@@ -41,11 +43,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [showProfileHealthModal, setShowProfileHealthModal] = useState(false);
   const [showDeleteAccountModal, setShowDeleteAccountModal] = useState(false);
 
-  // Edit Profile Form State
-  const [fullName, setFullName] = useState(stats?.fullName || user?.fullName || '');
-  const [bio, setBio] = useState(stats?.bio || user?.bio || '');
-  const [isSavingProfile, setIsSavingProfile] = useState(false);
-
   // Change Username Form State
   const [newUsername, setNewUsername] = useState('');
   const [usernameError, setUsernameError] = useState('');
@@ -55,28 +52,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [deleteConfirmationInput, setDeleteConfirmationInput] = useState('');
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
 
-  // ── 1. Save Profile ──────────────────────────────────────────────
-  const handleSaveProfile = async () => {
-    if (!fullName.trim()) {
-      Alert.alert('Error', 'Full name cannot be empty');
-      return;
-    }
-    setIsSavingProfile(true);
-    try {
-      await accountService.updateProfile({
-        fullName: fullName.trim(),
-        bio: bio.trim(),
-      });
-      await refreshProfile();
-      triggerProfileSync();
-      onProfileUpdated();
-      setShowEditProfileModal(false);
-      Alert.alert('Success', 'Profile updated successfully');
-    } catch (err: any) {
-      Alert.alert('Update Failed', err.message || 'Could not update profile');
-    } finally {
-      setIsSavingProfile(false);
-    }
+  const handleLogoutPress = () => {
+    Alert.alert('Logout', 'Are you sure you want to log out of Cineverse?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Logout',
+        style: 'destructive',
+        onPress: async () => {
+          await logout();
+          router.replace('/(auth)/login');
+        },
+      },
+    ]);
   };
 
   // ── 2. Save Username ────────────────────────────────────────────
@@ -161,11 +148,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           {/* 1. Edit Profile */}
           <TouchableOpacity
             style={styles.settingCard}
-            onPress={() => {
-              setFullName(stats?.fullName || user?.fullName || '');
-              setBio(stats?.bio || user?.bio || '');
-              setShowEditProfileModal(true);
-            }}
+            onPress={() => setShowEditProfileModal(true)}
             activeOpacity={0.7}
           >
             <View style={styles.cardLeft}>
@@ -264,59 +247,29 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </View>
             <Ionicons name="chevron-forward" size={18} color="#666677" />
           </TouchableOpacity>
+
+          {/* 8. Logout */}
+          <TouchableOpacity
+            style={[styles.settingCard, { backgroundColor: '#1E1117', borderColor: '#3D1926', marginTop: 12 }]}
+            onPress={handleLogoutPress}
+            activeOpacity={0.75}
+          >
+            <View style={styles.cardLeft}>
+              <Ionicons name="log-out-outline" size={20} color="#EF4444" />
+              <Text style={[styles.cardTitle, { color: '#EF4444' }]}>Logout</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color="#EF4444" />
+          </TouchableOpacity>
         </View>
       </ScrollView>
 
-      {/* ── Modal 1: Edit Profile ─────────────────────────────────── */}
-      <Modal visible={showEditProfileModal} transparent animationType="slide">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalBox}>
-            <View style={styles.modalTopRow}>
-              <Text style={styles.modalTitle}>Edit Profile</Text>
-              <TouchableOpacity onPress={() => setShowEditProfileModal(false)}>
-                <Ionicons name="close" size={22} color="#FFFFFF" />
-              </TouchableOpacity>
-            </View>
-
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>FULL NAME</Text>
-              <TextInput
-                style={styles.textInput}
-                value={fullName}
-                onChangeText={setFullName}
-                placeholder="Enter your full name"
-                placeholderTextColor="#666"
-              />
-            </View>
-
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>BIO / ABOUT YOU</Text>
-              <TextInput
-                style={[styles.textInput, styles.textArea]}
-                value={bio}
-                onChangeText={setBio}
-                placeholder="Tell the community about your taste in films..."
-                placeholderTextColor="#666"
-                multiline
-                numberOfLines={3}
-              />
-            </View>
-
-            <TouchableOpacity
-              style={[styles.primaryModalBtn, isSavingProfile && styles.btnDisabled]}
-              onPress={handleSaveProfile}
-              disabled={isSavingProfile}
-              activeOpacity={0.8}
-            >
-              {isSavingProfile ? (
-                <ActivityIndicator color="#FFFFFF" />
-              ) : (
-                <Text style={styles.primaryModalBtnText}>Save Changes</Text>
-              )}
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
+      {/* ── Modal 1: Shared Edit Profile ────────────────────────────── */}
+      <EditProfileModal
+        visible={showEditProfileModal}
+        stats={stats}
+        onClose={() => setShowEditProfileModal(false)}
+        onSaved={onProfileUpdated}
+      />
 
       {/* ── Modal 2: Change Username ──────────────────────────────── */}
       <Modal visible={showChangeUsernameModal} transparent animationType="slide">
@@ -580,6 +533,35 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 14,
+  },
+  avatarPickerSection: {
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  avatarPickerButtonsRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 12,
+  },
+  avatarPickerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#1C192E',
+    borderWidth: 1,
+    borderColor: '#362F52',
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 20,
+  },
+  avatarPickerBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  removePhotoText: {
+    color: '#EF4444',
+    fontSize: 11.5,
+    fontWeight: '500',
   },
   modalTitle: {
     color: '#FFFFFF',
