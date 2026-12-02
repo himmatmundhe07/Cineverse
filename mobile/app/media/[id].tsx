@@ -1,18 +1,21 @@
-import React, { useEffect, useState, useMemo, useRef } from 'react';
+import React, { useEffect, useState, useMemo, useRef, useCallback } from 'react';
 import {
   View,
   Text,
   TouchableOpacity,
   StyleSheet,
   ScrollView,
-  Image,
   ActivityIndicator,
   Linking,
   Dimensions,
   TextInput,
   Share,
   Modal,
+  KeyboardAvoidingView,
+  Platform,
+  Alert,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -20,24 +23,17 @@ import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Path } from 'react-native-svg';
 import { api } from '../../src/api/client';
 import { storage } from '../../src/utils/storage';
+import { getTmdbImageUrl } from '../../src/utils/tmdbImages';
 import { User } from '../../src/types/auth';
 import { useUserActivity } from '../../src/context/UserActivityContext';
+import { UserAvatar } from '../../src/components/common/UserAvatar';
+import { MediaDetailSkeleton } from '../../src/components/skeletons/ScreenSkeletons';
 import {
   formatInterestedCount,
   formatReleaseDate,
   formatRuntime,
   isUpcoming,
 } from '../../src/utils/formatters';
-import {
-  MOCK_MOST_INTERESTED,
-  MOCK_TALK_OF_TOWN,
-  MOCK_EDITORS_PICK,
-  MOCK_NETFLIX_SPOTLIGHT,
-  MOCK_HOTSTAR_SPOTLIGHT,
-  MOCK_PRIME_SPOTLIGHT,
-  MOCK_CRUNCHYROLL_SPOTLIGHT,
-  MOCK_SONYLIV_SPOTLIGHT,
-} from '../../src/data/mockData';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -121,7 +117,7 @@ interface MovieDetails {
   releaseDate?: string;
   runtime?: number;
   genres: string[];
-  director?: { name: string; profilePath?: string | null };
+  director?: { id?: number | null; name: string; profilePath?: string | null };
   crew?: CrewMember[];
   country?: string;
   language?: string;
@@ -205,6 +201,228 @@ function getReleaseCountdown(dateStr?: string): string | null {
   return `Releases in ${months} months`;
 }
 
+const INITIAL_REVIEWS_CAP = 15;
+
+interface PersonAvatarCardProps {
+  id?: number;
+  name: string;
+  role: string;
+  profilePath?: string | null;
+  isCrew?: boolean;
+  recyclingKey: string;
+  onPress: (personId: number) => void;
+}
+
+const PersonAvatarCard = React.memo(function PersonAvatarCard({
+  id,
+  name,
+  role,
+  profilePath,
+  isCrew,
+  recyclingKey,
+  onPress,
+}: PersonAvatarCardProps) {
+  const profileUri = getTmdbImageUrl(profilePath, 'w185');
+  return (
+    <TouchableOpacity
+      style={styles.personCard}
+      onPress={() => id && onPress(id)}
+      activeOpacity={0.75}
+      disabled={!id}
+    >
+      {profileUri ? (
+        <Image
+          source={{ uri: profileUri }}
+          style={styles.circleAvatar}
+          contentFit="cover"
+          cachePolicy="memory-disk"
+          transition={150}
+          recyclingKey={recyclingKey}
+        />
+      ) : (
+        <View style={[styles.circleAvatar, styles.avatarPlaceholder]}>
+          <Ionicons name="person-outline" size={30} color="#8E8A9F" />
+        </View>
+      )}
+      <Text style={styles.personName} numberOfLines={1}>{name}</Text>
+      <Text style={isCrew ? styles.crewRoleText : styles.personRole} numberOfLines={1}>
+        {role}
+      </Text>
+    </TouchableOpacity>
+  );
+});
+
+interface WatchProviderBadgeProps {
+  provider: WatchProvider;
+  recyclingKey: string;
+}
+
+const WatchProviderBadge = React.memo(function WatchProviderBadge({
+  provider,
+  recyclingKey,
+}: WatchProviderBadgeProps) {
+  let typeLabel = 'Stream Now';
+  if (provider.type === 'ads') typeLabel = 'Free with Ads';
+  else if (provider.type === 'free') typeLabel = 'Free Stream';
+  else if (provider.type === 'rent') typeLabel = 'Rent';
+  else if (provider.type === 'buy') typeLabel = 'Buy';
+
+  const logoUri = getTmdbImageUrl(provider.logoPath, 'w185');
+
+  return (
+    <TouchableOpacity
+      style={styles.watchProviderCard}
+      onPress={() => {
+        if (provider.url) Linking.openURL(provider.url).catch(() => {});
+      }}
+      activeOpacity={0.85}
+    >
+      {logoUri ? (
+        <Image
+          source={{ uri: logoUri }}
+          style={styles.providerLogoImg}
+          contentFit="contain"
+          cachePolicy="memory-disk"
+          transition={150}
+          recyclingKey={recyclingKey}
+        />
+      ) : (
+        <View style={styles.providerLogoPlaceholder}>
+          <Ionicons name="tv-outline" size={18} color="#FFFFFF" />
+        </View>
+      )}
+      <View style={styles.providerInfoCol}>
+        <Text style={styles.providerNameText} numberOfLines={1}>{provider.providerName}</Text>
+        <Text style={styles.providerTypeSub}>{typeLabel}</Text>
+      </View>
+      <Ionicons
+        name="arrow-forward-outline"
+        size={16}
+        color="#A8A2BF"
+        style={{ transform: [{ rotate: '-45deg' }] }}
+      />
+    </TouchableOpacity>
+  );
+});
+
+interface ReviewCardItemProps {
+  rev: ReviewItem;
+  isExpanded: boolean;
+  isSpoilerVisible: boolean;
+  isLiked: boolean;
+  likeCount: number;
+  onUnmaskSpoiler: (reviewId: string) => void;
+  onExpandReview: (reviewId: string) => void;
+  onLikeReview: (reviewId: string) => void;
+  onOpenComments: (rev: ReviewItem) => void;
+}
+
+const ReviewCardItem = React.memo(function ReviewCardItem({
+  rev,
+  isExpanded,
+  isSpoilerVisible,
+  isLiked,
+  likeCount,
+  onUnmaskSpoiler,
+  onExpandReview,
+  onLikeReview,
+  onOpenComments,
+}: ReviewCardItemProps) {
+  let badgeColor = '#10B981';
+  let badgeLabel = 'Go For It';
+  let badgeTextColor = '#07050E';
+
+  if (rev.verdict === 'perfection') {
+    badgeColor = '#A855F7';
+    badgeLabel = 'Perfection';
+    badgeTextColor = '#FFFFFF';
+  } else if (rev.verdict === 'timepass') {
+    badgeColor = '#FBBF24';
+    badgeLabel = 'Timepass';
+    badgeTextColor = '#07050E';
+  } else if (rev.verdict === 'skip') {
+    badgeColor = '#FF4D6D';
+    badgeLabel = 'Skip';
+    badgeTextColor = '#FFFFFF';
+  }
+
+  return (
+    <View style={styles.userReviewItem}>
+      {/* Header */}
+      <View style={styles.rowBetween}>
+        <View style={styles.reviewUserLeft}>
+          <UserAvatar
+            uri={rev.user?.picture}
+            name={rev.user?.fullName}
+            username={rev.user?.username}
+            size={36}
+          />
+          <View style={{ marginLeft: 10 }}>
+            <Text style={styles.reviewAuthorName}>{rev.user.username}</Text>
+            <Text style={styles.reviewTimeAgo}>{formatRelativeTime(rev.createdAt)}</Text>
+          </View>
+        </View>
+
+        <View style={[styles.verdictBadgeSmall, { backgroundColor: badgeColor }]}>
+          <Text style={[styles.verdictBadgeSmallText, { color: badgeTextColor }]}>{badgeLabel}</Text>
+        </View>
+      </View>
+
+      {/* Content */}
+      {rev.isSpoiler && !isSpoilerVisible ? (
+        <View style={styles.spoilerBox}>
+          <Text style={styles.spoilerHiddenText}>This review contains spoilers.</Text>
+          <TouchableOpacity
+            style={styles.showSpoilerPill}
+            onPress={() => onUnmaskSpoiler(rev._id)}
+          >
+            <Text style={styles.showSpoilerPillText}>Show Spoilers</Text>
+          </TouchableOpacity>
+        </View>
+      ) : (
+        <View style={styles.reviewBodyContainer}>
+          <Text
+            style={styles.reviewBodyText}
+            numberOfLines={isExpanded ? undefined : 3}
+          >
+            {rev.content}
+          </Text>
+          {rev.content.length > 120 && !isExpanded ? (
+            <TouchableOpacity onPress={() => onExpandReview(rev._id)}>
+              <Text style={styles.moreExpanderText}>... more</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      )}
+
+      {/* Footer Actions */}
+      <View style={styles.reviewActionFooter}>
+        <TouchableOpacity
+          style={styles.actionCountItem}
+          onPress={() => onLikeReview(rev._id)}
+          activeOpacity={0.7}
+        >
+          <Ionicons
+            name={isLiked ? 'heart' : 'heart-outline'}
+            size={18}
+            color={isLiked ? '#FF4D6D' : '#D1D5DB'}
+          />
+          <Text style={styles.actionCountText}>{likeCount}</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.actionCountItem}
+          onPress={() => onOpenComments(rev)}
+          activeOpacity={0.7}
+        >
+          <Ionicons name="chatbubble-outline" size={17} color="#D1D5DB" />
+          <Text style={styles.actionCountText}>{rev.commentsCount || 0}</Text>
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+});
+
 export default function MediaDetailScreen() {
   const params = useLocalSearchParams<{
     id?: string;
@@ -212,29 +430,13 @@ export default function MediaDetailScreen() {
     type?: string;
   }>();
 
-  // Resolve valid numeric TMDB ID from either query param or path param (including mock spotlight IDs)
+  // Resolve valid numeric TMDB ID from either query param or path param
   const resolvedMediaMeta = useMemo(() => {
     if (params.tmdbId && !isNaN(Number(params.tmdbId))) {
       return { tmdbId: Number(params.tmdbId), type: params.type || 'movie' };
     }
     if (params.id && !isNaN(Number(params.id))) {
       return { tmdbId: Number(params.id), type: params.type || 'movie' };
-    }
-    if (params.id) {
-      const allSpotlights = [
-        ...MOCK_MOST_INTERESTED,
-        ...MOCK_TALK_OF_TOWN,
-        ...MOCK_EDITORS_PICK,
-        ...MOCK_NETFLIX_SPOTLIGHT,
-        ...MOCK_HOTSTAR_SPOTLIGHT,
-        ...MOCK_PRIME_SPOTLIGHT,
-        ...MOCK_CRUNCHYROLL_SPOTLIGHT,
-        ...MOCK_SONYLIV_SPOTLIGHT,
-      ];
-      const found = allSpotlights.find((it) => it._id === params.id);
-      if (found?.tmdbId) {
-        return { tmdbId: found.tmdbId, type: params.type || found.mediaType || 'movie' };
-      }
     }
     return { tmdbId: null, type: params.type || 'movie' };
   }, [params.tmdbId, params.id, params.type]);
@@ -255,17 +457,21 @@ export default function MediaDetailScreen() {
     removeFromWatchlist,
     markAsWatched,
     removeFromWatched,
+    toggleInterest,
     myCollections,
     fetchCollections,
     toggleItemInCollection,
     createCollection,
   } = useUserActivity();
 
-  const mediaKey = `${effectiveTmdbId}:${type || 'movie'}`;
+  const activeMediaType = movie?.mediaType || type || 'movie';
+  const mediaKey = `${effectiveTmdbId}:${activeMediaType}`;
   const currentStatus = mediaStatuses[mediaKey];
 
   const isWatchlist = currentStatus?.isWatchlisted ?? false;
   const isWatched = currentStatus?.isWatched ?? false;
+  const isInterested = currentStatus?.isInterested ?? false;
+  const interestedCount = currentStatus?.interestedCount ?? 0;
 
   const isItemInAnyCollection = useMemo(() => {
     return myCollections.some((c) =>
@@ -276,8 +482,6 @@ export default function MediaDetailScreen() {
   }, [myCollections, effectiveTmdbId, movie?.mediaType, type]);
 
   // Upcoming Screen States (Real Community Records)
-  const [isInterested, setIsInterested] = useState(false);
-  const [interestedCount, setInterestedCount] = useState(0);
   const [publicCollections, setPublicCollections] = useState<UserCollection[]>([]);
   const [isCollectionModalVisible, setIsCollectionModalVisible] = useState(false);
   const [newCollectionTitle, setNewCollectionTitle] = useState('');
@@ -298,9 +502,25 @@ export default function MediaDetailScreen() {
     },
   });
   const [reviews, setReviews] = useState<ReviewItem[]>([]);
+  const [visibleReviewCount, setVisibleReviewCount] = useState(INITIAL_REVIEWS_CAP);
   const [expandedReviews, setExpandedReviews] = useState<Record<string, boolean>>({});
   const [unmaskedSpoilers, setUnmaskedSpoilers] = useState<Record<string, boolean>>({});
   const [likedReviews, setLikedReviews] = useState<Record<string, boolean>>({});
+
+  const mediaStatusesRef = useRef(mediaStatuses);
+  mediaStatusesRef.current = mediaStatuses;
+  const reviewsRef = useRef(reviews);
+  reviewsRef.current = reviews;
+  const likedReviewsRef = useRef(likedReviews);
+  likedReviewsRef.current = likedReviews;
+
+  // Interactive Comments Modal State
+  const [selectedReviewForComments, setSelectedReviewForComments] = useState<ReviewItem | null>(null);
+  const [reviewComments, setReviewComments] = useState<any[]>([]);
+  const [isLoadingComments, setIsLoadingComments] = useState(false);
+  const [commentInputText, setCommentInputText] = useState('');
+  const [isPostingComment, setIsPostingComment] = useState(false);
+  const [replyingToComment, setReplyingToComment] = useState<{ id: string; username: string } | null>(null);
 
   // Current Logged-in User
   const [currentUser, setCurrentUser] = useState<User | null>(null);
@@ -401,62 +621,101 @@ export default function MediaDetailScreen() {
       try {
         setLoading(true);
         setError(null);
+        setVisibleReviewCount(INITIAL_REVIEWS_CAP);
 
-        // Fetch Live Details from backend
-        const movieRes = await api.get<{ success: boolean; movie: MovieDetails }>(
-          `/movies/${effectiveTmdbId}?type=${queryType}`
-        );
+        const defaultSeason = 1;
+        const cachedStatus = mediaStatusesRef.current[`${effectiveTmdbId}:${queryType}`];
+        const hasCachedStatus = Boolean(cachedStatus && cachedStatus.interestedCount !== undefined);
 
-        let activeSeason = 1;
-        if (isMounted && movieRes.movie) {
-          setMovie(movieRes.movie);
-          if (movieRes.movie.mediaType === 'tv' && Array.isArray(movieRes.movie.seasons) && movieRes.movie.seasons.length > 0) {
-            const valid = movieRes.movie.seasons.filter((s) => s.seasonNumber > 0);
-            if (valid.length > 0) {
-              activeSeason = valid[0].seasonNumber;
-              setSelectedSeasonNumber(activeSeason);
-            }
+        const reviewUrl = queryType === 'tv'
+          ? `/social/reviews/movie/${effectiveTmdbId}?type=tv&season=${defaultSeason}`
+          : `/social/reviews/movie/${effectiveTmdbId}?type=${queryType}`;
+
+        if (myCollections.length === 0) {
+          fetchCollections();
+        }
+
+        const [
+          movieSettled,
+          _statusSettled,
+          collectionsSettled,
+          reviewsSettled,
+          seasonCreditsSettled,
+          userSettled,
+        ] = await Promise.allSettled([
+          api.get<{ success: boolean; movie: MovieDetails }>(
+            `/movies/${effectiveTmdbId}?type=${queryType}`
+          ),
+          hasCachedStatus
+            ? Promise.resolve(cachedStatus)
+            : loadMediaStatus(effectiveTmdbId, queryType),
+          api.get<{ success: boolean; collections: UserCollection[] }>(
+            `/social/collections/media/${effectiveTmdbId}?type=${queryType}`
+          ),
+          api.get<{
+            success: boolean;
+            meter: MeterStats;
+            reviews: ReviewItem[];
+            seasonsSummary?: Record<number, { reviewCount: number; dominantSentiment?: string | null }>;
+          }>(reviewUrl),
+          queryType === 'tv'
+            ? api.get<{ success: boolean; cast: CastMember[]; crew: CrewMember[] }>(
+                `/movies/${effectiveTmdbId}/season/${defaultSeason}/credits`
+              )
+            : Promise.resolve(null),
+          storage.getUser(),
+        ]);
+
+        if (!isMounted) return;
+
+        // 1. Main Movie / TV Details (never blocked by secondary endpoints)
+        if (movieSettled.status !== 'fulfilled' || !movieSettled.value?.movie) {
+          const errReason: any = movieSettled.status === 'rejected' ? movieSettled.reason : null;
+          setError(errReason?.message || 'Failed to load details');
+          return;
+        }
+
+        const loadedMovie = movieSettled.value.movie;
+        setMovie(loadedMovie);
+
+        const resolvedMediaType = loadedMovie.mediaType || queryType;
+        if (resolvedMediaType !== queryType) {
+          const altCached = mediaStatusesRef.current[`${effectiveTmdbId}:${resolvedMediaType}`];
+          if (!altCached || altCached.interestedCount === undefined) {
+            loadMediaStatus(effectiveTmdbId, resolvedMediaType).catch(() => {});
           }
         }
 
-        // Fetch Real Community Interest for this title
-        api.get<{ success: boolean; isInterested: boolean; interestedCount: number }>(
-          `/social/interest/${effectiveTmdbId}?type=${queryType}`
-        ).then((res) => {
-          if (isMounted && res.success) {
-            setIsInterested(!!res.isInterested);
-            setInterestedCount(res.interestedCount || 0);
+        let activeSeason = defaultSeason;
+        if (resolvedMediaType === 'tv' && Array.isArray(loadedMovie.seasons) && loadedMovie.seasons.length > 0) {
+          const valid = loadedMovie.seasons.filter((s) => s.seasonNumber > 0);
+          if (valid.length > 0) {
+            activeSeason = valid[0].seasonNumber;
+            setSelectedSeasonNumber(activeSeason);
           }
-        }).catch(() => {});
+        }
 
-        // Fetch Public Collections containing this title
-        api.get<{ success: boolean; collections: UserCollection[] }>(
-          `/social/collections/media/${effectiveTmdbId}?type=${queryType}`
-        ).then((res) => {
-          if (isMounted && res.success && Array.isArray(res.collections)) {
-            setPublicCollections(res.collections);
-          }
-        }).catch(() => {});
+        // 2. Public Collections (non-fatal)
+        if (
+          collectionsSettled.status === 'fulfilled' &&
+          collectionsSettled.value?.success &&
+          Array.isArray(collectionsSettled.value.collections)
+        ) {
+          setPublicCollections(collectionsSettled.value.collections);
+        }
 
-        // Fetch Genuine Reviews & Meter Stats (Season-scoped for TV)
-        const reviewUrl = queryType === 'tv'
-          ? `/social/reviews/movie/${effectiveTmdbId}?type=tv&season=${activeSeason}`
-          : `/social/reviews/movie/${effectiveTmdbId}?type=${queryType}`;
+        const userDoc = userSettled.status === 'fulfilled' ? userSettled.value : null;
 
-        const revRes = await api.get<{
+        const applyReviewsPayload = (revRes: {
           success: boolean;
           meter: MeterStats;
           reviews: ReviewItem[];
           seasonsSummary?: Record<number, { reviewCount: number; dominantSentiment?: string | null }>;
-        }>(reviewUrl);
-
-        if (isMounted && revRes.success) {
+        }) => {
+          if (!revRes?.success) return;
           if (revRes.meter) setMeter(revRes.meter);
           if (Array.isArray(revRes.reviews)) {
             setReviews(revRes.reviews);
-
-            // Check if current user already submitted a review
-            const userDoc = await storage.getUser();
             if (userDoc) {
               const myReview = revRes.reviews.find(
                 (r) => r.user?._id === userDoc._id || r.user?.username === userDoc.username
@@ -466,27 +725,67 @@ export default function MediaDetailScreen() {
                 setReviewInput(myReview.content);
                 setExistingReviewId(myReview._id);
               }
+
+              const initialLikes: Record<string, boolean> = {};
+              revRes.reviews.forEach((r) => {
+                if (
+                  Array.isArray(r.likes) &&
+                  r.likes.some((u: any) => (u._id || u).toString() === userDoc._id.toString())
+                ) {
+                  initialLikes[r._id] = true;
+                }
+              });
+              setLikedReviews(initialLikes);
             }
           }
           if (revRes.seasonsSummary) {
             setSeasonsSummary(revRes.seasonsSummary);
           }
-        }
+        };
 
-        // If TV series, fetch season 1 credits
-        if (queryType === 'tv') {
-          api.get<{ success: boolean; cast: CastMember[]; crew: CrewMember[] }>(
-            `/movies/${effectiveTmdbId}/season/${activeSeason}/credits`
-          ).then((credRes) => {
-            if (isMounted && credRes.success) {
-              if (Array.isArray(credRes.cast) && credRes.cast.length > 0) {
-                setSeasonCast(credRes.cast);
-              }
-              if (Array.isArray(credRes.crew) && credRes.crew.length > 0) {
-                setSeasonCrew(credRes.crew);
-              }
+        // 3. Apply initial reviews & season credits, or re-fetch if TV default season !== 1
+        const needsDifferentSeason = resolvedMediaType === 'tv' && (queryType !== 'tv' || activeSeason !== defaultSeason);
+
+        if (needsDifferentSeason) {
+          const [seasonRevRes, seasonCredRes] = await Promise.allSettled([
+            api.get<{
+              success: boolean;
+              meter: MeterStats;
+              reviews: ReviewItem[];
+              seasonsSummary?: Record<number, { reviewCount: number; dominantSentiment?: string | null }>;
+            }>(`/social/reviews/movie/${effectiveTmdbId}?type=tv&season=${activeSeason}`),
+            api.get<{ success: boolean; cast: CastMember[]; crew: CrewMember[] }>(
+              `/movies/${effectiveTmdbId}/season/${activeSeason}/credits`
+            ),
+          ]);
+
+          if (isMounted && seasonRevRes.status === 'fulfilled') {
+            applyReviewsPayload(seasonRevRes.value);
+          }
+          if (isMounted && seasonCredRes.status === 'fulfilled' && seasonCredRes.value?.success) {
+            if (Array.isArray(seasonCredRes.value.cast) && seasonCredRes.value.cast.length > 0) {
+              setSeasonCast(seasonCredRes.value.cast);
             }
-          }).catch(() => {});
+            if (Array.isArray(seasonCredRes.value.crew) && seasonCredRes.value.crew.length > 0) {
+              setSeasonCrew(seasonCredRes.value.crew);
+            }
+          }
+        } else {
+          if (reviewsSettled.status === 'fulfilled') {
+            applyReviewsPayload(reviewsSettled.value);
+          }
+          if (
+            queryType === 'tv' &&
+            seasonCreditsSettled.status === 'fulfilled' &&
+            seasonCreditsSettled.value?.success
+          ) {
+            if (Array.isArray(seasonCreditsSettled.value.cast) && seasonCreditsSettled.value.cast.length > 0) {
+              setSeasonCast(seasonCreditsSettled.value.cast);
+            }
+            if (Array.isArray(seasonCreditsSettled.value.crew) && seasonCreditsSettled.value.crew.length > 0) {
+              setSeasonCrew(seasonCreditsSettled.value.crew);
+            }
+          }
         }
       } catch (err: any) {
         if (isMounted) {
@@ -506,6 +805,7 @@ export default function MediaDetailScreen() {
   const handleSelectSeason = async (seasonNum: number) => {
     if (selectedSeasonNumber === seasonNum || !movie) return;
     setSelectedSeasonNumber(seasonNum);
+    setVisibleReviewCount(INITIAL_REVIEWS_CAP);
     setIsLoadingSeasonData(true);
 
     // Reset user review input for this newly selected season context
@@ -564,6 +864,10 @@ export default function MediaDetailScreen() {
   const openTrailer = () => {
     if (movie?.trailerKey) {
       Linking.openURL(`https://www.youtube.com/watch?v=${movie.trailerKey}`).catch(() => {});
+    } else if (movie?.title) {
+      const mediaLabel = isTvSeries ? 'series' : 'movie';
+      const query = `${movie.title} ${mediaLabel} official trailer`;
+      Linking.openURL(`https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`).catch(() => {});
     }
   };
 
@@ -662,11 +966,113 @@ export default function MediaDetailScreen() {
     }
   };
 
-  const handleLikeReview = async (reviewId: string) => {
-    setLikedReviews((prev) => ({ ...prev, [reviewId]: !prev[reviewId] }));
+  const handleLikeReview = useCallback(async (reviewId: string) => {
+    const user = await storage.getUser();
+    if (!user) {
+      router.push('/(auth)/login' as any);
+      return;
+    }
+
+    const currentRev = reviewsRef.current.find((r) => r._id === reviewId);
+    const wasLiked = likedReviewsRef.current[reviewId] !== undefined
+      ? !!likedReviewsRef.current[reviewId]
+      : (Array.isArray(currentRev?.likes) && currentRev.likes.some((u: any) => (u._id || u).toString() === user._id.toString()));
+
+    const nextLiked = !wasLiked;
+    setLikedReviews((prev) => ({ ...prev, [reviewId]: nextLiked }));
+
     try {
-      await api.post(`/social/reviews/${reviewId}/like`);
-    } catch (e) {}
+      const res = await api.post<{ success: boolean; isLiked?: boolean; likesCount?: number }>(
+        `/social/reviews/${reviewId}/like`
+      );
+      if (res.success && res.isLiked !== undefined) {
+        setLikedReviews((prev) => ({ ...prev, [reviewId]: res.isLiked! }));
+        setReviews((prev) =>
+          prev.map((r) =>
+            r._id === reviewId
+              ? {
+                  ...r,
+                  likes: res.isLiked
+                    ? [...(r.likes || []).filter((u: any) => (u._id || u).toString() !== user._id.toString()), user._id]
+                    : (r.likes || []).filter((u: any) => (u._id || u).toString() !== user._id.toString()),
+                }
+              : r
+          )
+        );
+      }
+    } catch {
+      setLikedReviews((prev) => ({ ...prev, [reviewId]: wasLiked }));
+    }
+  }, []);
+
+  const openCommentsModal = useCallback(async (rev: ReviewItem) => {
+    setSelectedReviewForComments(rev);
+    setReviewComments([]);
+    setReplyingToComment(null);
+    setCommentInputText('');
+    setIsLoadingComments(true);
+    try {
+      const res = await api.get<{ success: boolean; review: ReviewItem; comments: any[] }>(
+        `/social/reviews/${rev._id}`
+      );
+      if (res.success && Array.isArray(res.comments)) {
+        setReviewComments(res.comments);
+      }
+    } catch (e: any) {
+      console.warn('Failed to load comments:', e.message);
+    } finally {
+      setIsLoadingComments(false);
+    }
+  }, []);
+
+  const handleUnmaskSpoiler = useCallback((reviewId: string) => {
+    setUnmaskedSpoilers((prev) => ({ ...prev, [reviewId]: true }));
+  }, []);
+
+  const handleExpandReview = useCallback((reviewId: string) => {
+    setExpandedReviews((prev) => ({ ...prev, [reviewId]: true }));
+  }, []);
+
+  const handlePressPerson = useCallback((personId: number) => {
+    router.push(`/person/${personId}` as any);
+  }, []);
+
+  const handlePostComment = async () => {
+    if (!commentInputText.trim() || !selectedReviewForComments) return;
+    const user = await storage.getUser();
+    if (!user) {
+      router.push('/(auth)/login' as any);
+      return;
+    }
+
+    try {
+      setIsPostingComment(true);
+      const res = await api.post<{ success: boolean; comment: any }>(
+        `/social/reviews/${selectedReviewForComments._id}/comments`,
+        {
+          content: commentInputText.trim(),
+          parentCommentId: replyingToComment?.id || null,
+        }
+      );
+      if (res.success && res.comment) {
+        setReviewComments((prev) => [...prev, res.comment]);
+        setCommentInputText('');
+        setReplyingToComment(null);
+
+        // Increment count on the review in the feed
+        setReviews((prev) =>
+          prev.map((r) =>
+            r._id === selectedReviewForComments._id
+              ? { ...r, commentsCount: (r.commentsCount || 0) + 1 }
+              : r
+          )
+        );
+      }
+    } catch (err: any) {
+      Alert.alert('Error', err.message || 'Failed to post comment.');
+    } finally {
+      setIsPostingComment(false);
+    }
   };
 
   const filteredReviews = useMemo(() => {
@@ -678,6 +1084,10 @@ export default function MediaDetailScreen() {
     }
     return list;
   }, [reviews, sortBy]);
+
+  const visibleReviews = useMemo(() => {
+    return filteredReviews.slice(0, visibleReviewCount);
+  }, [filteredReviews, visibleReviewCount]);
 
   const isUpcomingContent = useMemo(() => {
     if (!movie?.releaseDate) return false;
@@ -696,24 +1106,10 @@ export default function MediaDetailScreen() {
       return;
     }
 
-    const prevInterested = isInterested;
-    const prevCount = interestedCount;
-
-    setIsInterested(!prevInterested);
-    setInterestedCount(prevInterested ? Math.max(0, prevCount - 1) : prevCount + 1);
-
     try {
-      const res = await api.post<{ success: boolean; isInterested: boolean; interestedCount: number }>(
-        `/social/interest/${movie.tmdbId}`,
-        { mediaType: movie.mediaType || 'movie' }
-      );
-      if (res.success) {
-        setIsInterested(res.isInterested);
-        setInterestedCount(res.interestedCount);
-      }
-    } catch {
-      setIsInterested(prevInterested);
-      setInterestedCount(prevCount);
+      await toggleInterest(movie.tmdbId, movie.mediaType || type || 'movie');
+    } catch (err: any) {
+      Alert.alert('Error', err?.message || 'Could not update interest status.');
     }
   };
 
@@ -801,24 +1197,17 @@ export default function MediaDetailScreen() {
           onContentSizeChange={(w) => setCastMaxScroll(Math.max(0, w - SCREEN_WIDTH))}
           scrollEventThrottle={16}
         >
-          {activeCast.map((actor) => {
-            const profileUri = actor.profilePath
-              ? `https://image.tmdb.org/t/p/w185${actor.profilePath}`
-              : null;
-            return (
-              <View key={actor.id} style={styles.personCard}>
-                {profileUri ? (
-                  <Image source={{ uri: profileUri }} style={styles.circleAvatar} resizeMode="cover" />
-                ) : (
-                  <View style={[styles.circleAvatar, styles.avatarPlaceholder]}>
-                    <Ionicons name="person-outline" size={30} color="#8E8A9F" />
-                  </View>
-                )}
-                <Text style={styles.personName} numberOfLines={1}>{actor.name}</Text>
-                <Text style={styles.personRole} numberOfLines={1}>{actor.character || 'Cast'}</Text>
-              </View>
-            );
-          })}
+          {activeCast.map((actor) => (
+            <PersonAvatarCard
+              key={actor.id}
+              id={actor.id}
+              name={actor.name}
+              role={actor.character || 'Cast'}
+              profilePath={actor.profilePath}
+              recyclingKey={`cast-${actor.id}`}
+              onPress={handlePressPerson}
+            />
+          ))}
         </ScrollView>
       </View>
     );
@@ -860,24 +1249,18 @@ export default function MediaDetailScreen() {
           onContentSizeChange={(w) => setCrewMaxScroll(Math.max(0, w - SCREEN_WIDTH))}
           scrollEventThrottle={16}
         >
-          {activeCrew.map((member, idx) => {
-            const profileUri = member.profilePath
-              ? `https://image.tmdb.org/t/p/w185${member.profilePath}`
-              : null;
-            return (
-              <View key={idx} style={styles.personCard}>
-                {profileUri ? (
-                  <Image source={{ uri: profileUri }} style={styles.circleAvatar} resizeMode="cover" />
-                ) : (
-                  <View style={[styles.circleAvatar, styles.avatarPlaceholder]}>
-                    <Ionicons name="person-outline" size={30} color="#8E8A9F" />
-                  </View>
-                )}
-                <Text style={styles.personName} numberOfLines={1}>{member.name}</Text>
-                <Text style={styles.crewRoleText} numberOfLines={1}>{member.job}</Text>
-              </View>
-            );
-          })}
+          {activeCrew.map((member, idx) => (
+            <PersonAvatarCard
+              key={`${member.id || member.name}:${idx}`}
+              id={member.id}
+              name={member.name}
+              role={member.job}
+              profilePath={member.profilePath}
+              isCrew
+              recyclingKey={`crew-${member.id || member.name}-${idx}`}
+              onPress={handlePressPerson}
+            />
+          ))}
         </ScrollView>
       </View>
     );
@@ -970,11 +1353,7 @@ export default function MediaDetailScreen() {
         >
           {sortedSeasons.map((season) => {
             const isSelected = selectedSeasonNumber === season.seasonNumber;
-            const seasonPoster = season.posterPath
-              ? (season.posterPath.startsWith('http')
-                  ? season.posterPath
-                  : `https://image.tmdb.org/t/p/w342${season.posterPath}`)
-              : posterUri;
+            const seasonPoster = getTmdbImageUrl(season.posterPath, 'w342') || posterUri;
 
             const summary = seasonsSummary[season.seasonNumber];
             const revCount = summary?.reviewCount || 0;
@@ -1003,7 +1382,14 @@ export default function MediaDetailScreen() {
                 {/* Poster with checkmark when selected */}
                 <View style={styles.seasonPosterWrapper}>
                   {seasonPoster ? (
-                    <Image source={{ uri: seasonPoster }} style={styles.seasonPosterImg} resizeMode="cover" />
+                    <Image
+                      source={{ uri: seasonPoster }}
+                      style={styles.seasonPosterImg}
+                      contentFit="cover"
+                      cachePolicy="memory-disk"
+                      transition={150}
+                      recyclingKey={`season-${season.id || season.seasonNumber}`}
+                    />
                   ) : (
                     <View style={[styles.seasonPosterImg, styles.seasonPosterPlaceholder]}>
                       <Ionicons name="film-outline" size={28} color="#6B7280" />
@@ -1061,42 +1447,13 @@ export default function MediaDetailScreen() {
         </View>
 
         <View style={styles.watchProvidersGrid}>
-          {movie.watchProviders.map((provider, pIdx) => {
-            let typeLabel = 'Stream Now';
-            if (provider.type === 'ads') typeLabel = 'Free with Ads';
-            else if (provider.type === 'free') typeLabel = 'Free Stream';
-            else if (provider.type === 'rent') typeLabel = 'Rent';
-            else if (provider.type === 'buy') typeLabel = 'Buy';
-
-            return (
-              <TouchableOpacity
-                key={pIdx}
-                style={styles.watchProviderCard}
-                onPress={() => {
-                  if (provider.url) Linking.openURL(provider.url).catch(() => {});
-                }}
-                activeOpacity={0.85}
-              >
-                {provider.logoPath ? (
-                  <Image source={{ uri: provider.logoPath }} style={styles.providerLogoImg} resizeMode="contain" />
-                ) : (
-                  <View style={styles.providerLogoPlaceholder}>
-                    <Ionicons name="tv-outline" size={18} color="#FFFFFF" />
-                  </View>
-                )}
-                <View style={styles.providerInfoCol}>
-                  <Text style={styles.providerNameText} numberOfLines={1}>{provider.providerName}</Text>
-                  <Text style={styles.providerTypeSub}>{typeLabel}</Text>
-                </View>
-                <Ionicons
-                  name="arrow-forward-outline"
-                  size={16}
-                  color="#A8A2BF"
-                  style={{ transform: [{ rotate: '-45deg' }] }}
-                />
-              </TouchableOpacity>
-            );
-          })}
+          {movie.watchProviders.map((provider, pIdx) => (
+            <WatchProviderBadge
+              key={`${provider.providerId || provider.providerName}:${pIdx}`}
+              provider={provider}
+              recyclingKey={`provider-${provider.providerId || pIdx}`}
+            />
+          ))}
         </View>
       </View>
     );
@@ -1116,15 +1473,19 @@ export default function MediaDetailScreen() {
           {movie.productionCompanies.map((comp, idx) => {
             const compName = typeof comp === 'string' ? comp : comp.name;
             const logoPath = typeof comp === 'object' && comp.logoPath ? comp.logoPath : null;
+            const logoUri = getTmdbImageUrl(logoPath, 'w185');
 
             return (
               <View key={idx} style={styles.prodHouseChip}>
-                {logoPath ? (
+                {logoUri ? (
                   <View style={styles.prodHouseLogoWrapper}>
                     <Image
-                      source={{ uri: `https://image.tmdb.org/t/p/w185${logoPath}` }}
+                      source={{ uri: logoUri }}
                       style={styles.prodHouseLogo}
-                      resizeMode="contain"
+                      contentFit="contain"
+                      cachePolicy="memory-disk"
+                      transition={150}
+                      recyclingKey={`prod-${idx}-${logoPath}`}
                     />
                   </View>
                 ) : (
@@ -1218,17 +1579,164 @@ export default function MediaDetailScreen() {
     </Modal>
   );
 
-  const backdropUri = movie?.backdropPath
-    ? movie.backdropPath.startsWith('http')
-      ? movie.backdropPath
-      : `https://image.tmdb.org/t/p/w780${movie.backdropPath}`
-    : null;
+  const renderCommentsModal = () => {
+    if (!selectedReviewForComments) return null;
 
-  const posterUri = movie?.posterPath
-    ? movie.posterPath.startsWith('http')
-      ? movie.posterPath
-      : `https://image.tmdb.org/t/p/w500${movie.posterPath}`
-    : null;
+    return (
+      <Modal
+        visible={!!selectedReviewForComments}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setSelectedReviewForComments(null)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.commentsModalOverlay}
+        >
+          <View style={styles.commentsModalBackdrop}>
+            <View style={styles.commentsModalSheet}>
+              {/* Header */}
+              <View style={styles.commentsModalHeader}>
+                <View style={styles.commentsModalHeaderLeft}>
+                  <Ionicons name="chatbubbles" size={18} color="#A855F7" style={{ marginRight: 8 }} />
+                  <Text style={styles.commentsModalTitle}>Comments</Text>
+                  <View style={styles.commentsCountBadge}>
+                    <Text style={styles.commentsCountBadgeText}>{reviewComments.length}</Text>
+                  </View>
+                </View>
+                <TouchableOpacity
+                  onPress={() => setSelectedReviewForComments(null)}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Ionicons name="close" size={22} color="#FFFFFF" />
+                </TouchableOpacity>
+              </View>
+
+              {/* Original Review Preview Banner */}
+              <View style={styles.originalReviewBanner}>
+                <View style={styles.rowBetween}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <UserAvatar
+                      uri={selectedReviewForComments.user?.picture}
+                      name={selectedReviewForComments.user?.fullName}
+                      username={selectedReviewForComments.user?.username}
+                      size={26}
+                    />
+                    <Text style={styles.originalReviewAuthor}>
+                      {selectedReviewForComments.user?.username || 'User'}
+                    </Text>
+                  </View>
+                  <Text style={styles.originalReviewVerdict}>
+                    {selectedReviewForComments.verdict === 'perfection'
+                      ? 'Perfection'
+                      : selectedReviewForComments.verdict === 'go_for_it'
+                      ? 'Go For It'
+                      : selectedReviewForComments.verdict === 'timepass'
+                      ? 'Timepass'
+                      : 'Skip'}
+                  </Text>
+                </View>
+                <Text style={styles.originalReviewText} numberOfLines={2}>
+                  {selectedReviewForComments.content}
+                </Text>
+              </View>
+
+              {/* Comments List */}
+              {isLoadingComments ? (
+                <View style={styles.commentsLoadingContainer}>
+                  <ActivityIndicator size="small" color="#A855F7" />
+                  <Text style={styles.commentsLoadingText}>Loading comments...</Text>
+                </View>
+              ) : reviewComments.length === 0 ? (
+                <View style={styles.commentsEmptyContainer}>
+                  <Ionicons name="chatbubble-ellipses-outline" size={36} color="#6B7280" style={{ marginBottom: 6 }} />
+                  <Text style={styles.commentsEmptyTitle}>No comments yet</Text>
+                  <Text style={styles.commentsEmptySubtitle}>Be the first to start the discussion!</Text>
+                </View>
+              ) : (
+                <ScrollView
+                  style={styles.commentsListScroll}
+                  contentContainerStyle={{ paddingVertical: 10, gap: 12 }}
+                  keyboardShouldPersistTaps="handled"
+                >
+                  {reviewComments.map((c: any, cIdx: number) => (
+                    <View key={c._id || cIdx} style={styles.commentItemCard}>
+                      <UserAvatar
+                        uri={c.user?.picture}
+                        name={c.user?.fullName}
+                        username={c.user?.username}
+                        size={32}
+                      />
+                      <View style={styles.commentContentCol}>
+                        <View style={styles.commentMetaRow}>
+                          <Text style={styles.commentUsername}>{c.user?.username || 'User'}</Text>
+                          <Text style={styles.commentTimestamp}>{formatRelativeTime(c.createdAt)}</Text>
+                        </View>
+                        <Text style={styles.commentBodyText}>{c.content}</Text>
+                        <TouchableOpacity
+                          onPress={() => {
+                            setReplyingToComment({ id: c._id, username: c.user?.username || 'user' });
+                            setCommentInputText(`@${c.user?.username || 'user'} `);
+                          }}
+                          style={styles.commentReplyButton}
+                          hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                        >
+                          <Text style={styles.commentReplyButtonText}>Reply</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  ))}
+                </ScrollView>
+              )}
+
+              {/* Replying Indicator */}
+              {replyingToComment && (
+                <View style={styles.replyingToBanner}>
+                  <Text style={styles.replyingToText}>
+                    Replying to <Text style={{ color: '#A855F7', fontWeight: '700' }}>@{replyingToComment.username}</Text>
+                  </Text>
+                  <TouchableOpacity onPress={() => setReplyingToComment(null)}>
+                    <Ionicons name="close-circle" size={16} color="#888899" />
+                  </TouchableOpacity>
+                </View>
+              )}
+
+              {/* Bottom Input Row */}
+              <View style={styles.commentInputRow}>
+                <TextInput
+                  style={styles.commentTextInput}
+                  placeholder={replyingToComment ? `Reply to @${replyingToComment.username}...` : 'Write a comment...'}
+                  placeholderTextColor="#6B7280"
+                  value={commentInputText}
+                  onChangeText={setCommentInputText}
+                  multiline
+                  maxLength={1000}
+                />
+                <TouchableOpacity
+                  style={[
+                    styles.commentSendBtn,
+                    (!commentInputText.trim() || isPostingComment) && styles.commentSendBtnDisabled,
+                  ]}
+                  onPress={handlePostComment}
+                  disabled={!commentInputText.trim() || isPostingComment}
+                  activeOpacity={0.8}
+                >
+                  {isPostingComment ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Ionicons name="send" size={15} color="#FFFFFF" />
+                  )}
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+    );
+  };
+
+  const backdropUri = getTmdbImageUrl(movie?.backdropPath, 'w780');
+  const posterUri = getTmdbImageUrl(movie?.posterPath, 'w500');
 
   const releaseYear = movie?.releaseDate ? movie.releaseDate.split('-')[0] : '';
   const runtimeFormatted = movie?.runtime
@@ -1250,11 +1758,8 @@ export default function MediaDetailScreen() {
         </TouchableOpacity>
       </View>
 
-      {loading ? (
-        <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color="#8B5CF6" />
-          <Text style={styles.loadingText}>Loading details...</Text>
-        </View>
+      {loading && !movie ? (
+        <MediaDetailSkeleton />
       ) : error && !movie ? (
         <View style={styles.centerContainer}>
           <Ionicons name="alert-circle-outline" size={48} color="#EF4444" />
@@ -1269,7 +1774,13 @@ export default function MediaDetailScreen() {
           {/* ── 1. Hero Backdrop with Lower-Right Dark Transparent Trailer Button (Non-overlapping) ── */}
           <View style={styles.backdropContainer}>
             {backdropUri ? (
-              <Image source={{ uri: backdropUri }} style={styles.backdropImage} resizeMode="cover" />
+              <Image
+                source={{ uri: backdropUri }}
+                style={styles.backdropImage}
+                contentFit="cover"
+                cachePolicy="memory-disk"
+                transition={150}
+              />
             ) : (
               <View style={[styles.backdropImage, styles.backdropPlaceholder]} />
             )}
@@ -1281,7 +1792,7 @@ export default function MediaDetailScreen() {
             />
 
             {/* Official Trailer Button - Visually in backdrop, non-overlapping with poster/info */}
-            {movie.trailerKey ? (
+            {movie ? (
               <TouchableOpacity style={styles.trailerButtonPill} onPress={openTrailer} activeOpacity={0.85}>
                 <Ionicons name="play" size={13} color="#FFFFFF" style={{ marginRight: 6 }} />
                 <Text style={styles.trailerButtonText}>Trailer</Text>
@@ -1292,7 +1803,13 @@ export default function MediaDetailScreen() {
           {/* ── 2 & 3. Poster Card & Header Info ── */}
           <View style={styles.headerInfoSection}>
             {posterUri ? (
-              <Image source={{ uri: posterUri }} style={styles.posterCard} resizeMode="cover" />
+              <Image
+                source={{ uri: posterUri }}
+                style={styles.posterCard}
+                contentFit="cover"
+                cachePolicy="memory-disk"
+                transition={150}
+              />
             ) : (
               <View style={[styles.posterCard, styles.backdropPlaceholder]}>
                 <Ionicons name="film-outline" size={32} color="#666" />
@@ -1314,11 +1831,28 @@ export default function MediaDetailScreen() {
               <View style={styles.gridDetails2x2}>
                 <View style={styles.detailItem}>
                   <Text style={styles.detailLabel}>{isTvSeries ? 'Showrunner' : 'Directed By'}</Text>
-                  <Text style={styles.detailValue} numberOfLines={1}>
-                    {isTvSeries
+                  {(() => {
+                    const personId = isTvSeries
+                      ? (movie.createdBy?.[0]?.id || movie.director?.id || movie.crew?.find((c) => c.job === 'Director')?.id)
+                      : (movie.director?.id || movie.crew?.find((c) => c.job === 'Director')?.id);
+                    const personName = isTvSeries
                       ? (movie.createdBy?.[0]?.name || movie.director?.name || 'Various')
-                      : (movie.director?.name || 'N/A')}
-                  </Text>
+                      : (movie.director?.name || 'N/A');
+                    if (personId) {
+                      return (
+                        <TouchableOpacity onPress={() => router.push(`/person/${personId}` as any)} activeOpacity={0.7}>
+                          <Text style={[styles.detailValue, { color: '#C4B5FD' }]} numberOfLines={1}>
+                            {personName}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    }
+                    return (
+                      <Text style={styles.detailValue} numberOfLines={1}>
+                        {personName}
+                      </Text>
+                    );
+                  })()}
                 </View>
 
                 <View style={styles.detailItem}>
@@ -1500,20 +2034,24 @@ export default function MediaDetailScreen() {
                     contentContainerStyle={styles.collectionScrollContent}
                   >
                     {publicCollections.map((col) => {
-                      const coverUri = col.coverImageUrl
-                        ? (col.coverImageUrl.startsWith('http')
-                            ? col.coverImageUrl
-                            : `https://image.tmdb.org/t/p/w342${col.coverImageUrl}`)
-                        : null;
+                      const coverUri = getTmdbImageUrl(col.coverImageUrl, 'w342');
 
                       return (
                         <TouchableOpacity
                           key={col._id}
                           style={styles.collectionCard}
+                          onPress={() => router.push(`/collection/${col._id}` as any)}
                           activeOpacity={0.85}
                         >
                           {coverUri ? (
-                            <Image source={{ uri: coverUri }} style={styles.collectionCover} resizeMode="cover" />
+                            <Image
+                              source={{ uri: coverUri }}
+                              style={styles.collectionCover}
+                              contentFit="cover"
+                              cachePolicy="memory-disk"
+                              transition={150}
+                              recyclingKey={`col-${col._id}`}
+                            />
                           ) : (
                             <View style={[styles.collectionCover, styles.collectionCoverPlaceholder]}>
                               <Ionicons name="albums-outline" size={36} color="#8E8A9F" />
@@ -1567,8 +2105,16 @@ export default function MediaDetailScreen() {
                           onPress={() => Linking.openURL(provider.url).catch(() => {})}
                           activeOpacity={0.85}
                         >
-                          <View style={isBms ? styles.bmsBadge : styles.districtBadge}>
-                            <Text style={styles.bmsBadgeText}>{isBms ? 'my' : 'D'}</Text>
+                          <View style={styles.ticketLogoContainer}>
+                            <Image
+                              source={
+                                isBms
+                                  ? require('../../assets/bookmyshow.png')
+                                  : require('../../assets/district.png')
+                              }
+                              style={styles.ticketPlatformLogo}
+                              contentFit="contain"
+                            />
                           </View>
                           <View style={styles.ticketInfoCol}>
                             <Text style={styles.ticketPlatformName}>{provider.name}</Text>
@@ -1679,8 +2225,16 @@ export default function MediaDetailScreen() {
                           onPress={() => Linking.openURL(provider.url).catch(() => {})}
                           activeOpacity={0.85}
                         >
-                          <View style={isBms ? styles.bmsBadge : styles.districtBadge}>
-                            <Text style={styles.bmsBadgeText}>{isBms ? 'my' : 'D'}</Text>
+                          <View style={styles.ticketLogoContainer}>
+                            <Image
+                              source={
+                                isBms
+                                  ? require('../../assets/bookmyshow.png')
+                                  : require('../../assets/district.png')
+                              }
+                              style={styles.ticketPlatformLogo}
+                              contentFit="contain"
+                            />
                           </View>
                           <View style={styles.ticketInfoCol}>
                             <Text style={styles.ticketPlatformName}>{provider.name}</Text>
@@ -1882,7 +2436,13 @@ export default function MediaDetailScreen() {
               {/* User Avatar & Username */}
               <View style={styles.writeUserRow}>
                 {currentUser?.picture ? (
-                  <Image source={{ uri: currentUser.picture }} style={styles.writeUserAvatar} />
+                  <Image
+                    source={{ uri: currentUser.picture }}
+                    style={styles.writeUserAvatar}
+                    contentFit="cover"
+                    cachePolicy="memory-disk"
+                    transition={150}
+                  />
                 ) : (
                   <View style={styles.userInitialsCircle}>
                     <Text style={styles.userInitialsText}>
@@ -1973,7 +2533,10 @@ export default function MediaDetailScreen() {
             <View style={styles.reviewFilterRow}>
               <TouchableOpacity
                 style={styles.filterChip}
-                onPress={() => setSortBy(sortBy === 'liked' ? 'recent' : 'liked')}
+                onPress={() => {
+                  setSortBy(sortBy === 'liked' ? 'recent' : 'liked');
+                  setVisibleReviewCount(INITIAL_REVIEWS_CAP);
+                }}
                 activeOpacity={0.8}
               >
                 <Ionicons name="swap-vertical" size={13} color="#FFFFFF" style={{ marginRight: 4 }} />
@@ -2023,103 +2586,44 @@ export default function MediaDetailScreen() {
                   <Text style={styles.emptyReviewsSubtitle}>Be the first to share your opinion!</Text>
                 </View>
               ) : (
-                filteredReviews.map((rev) => {
-                  const isExpanded = expandedReviews[rev._id];
-                  const isSpoilerVisible = showSpoilersGlobal || unmaskedSpoilers[rev._id];
-                  const isLiked = likedReviews[rev._id];
-                  const likeCount = (rev.likes?.length || 0) + (isLiked ? 1 : 0);
+                <>
+                  {visibleReviews.map((rev) => {
+                    const isExpanded = !!expandedReviews[rev._id];
+                    const isSpoilerVisible = Boolean(showSpoilersGlobal || unmaskedSpoilers[rev._id]);
 
-                  let badgeColor = '#10B981';
-                  let badgeLabel = 'Go For It';
-                  let badgeTextColor = '#07050E';
+                    const wasInitiallyLiked = currentUser?._id && Array.isArray(rev.likes)
+                      ? rev.likes.some((u: any) => (u._id || u).toString() === currentUser._id.toString())
+                      : false;
+                    const isLiked = likedReviews[rev._id] !== undefined ? !!likedReviews[rev._id] : wasInitiallyLiked;
+                    const rawCount = rev.likes?.length || 0;
+                    const likeCount = Math.max(0, rawCount + (isLiked ? (wasInitiallyLiked ? 0 : 1) : (wasInitiallyLiked ? -1 : 0)));
 
-                  if (rev.verdict === 'perfection') {
-                    badgeColor = '#A855F7';
-                    badgeLabel = 'Perfection';
-                    badgeTextColor = '#FFFFFF';
-                  } else if (rev.verdict === 'timepass') {
-                    badgeColor = '#FBBF24';
-                    badgeLabel = 'Timepass';
-                    badgeTextColor = '#07050E';
-                  } else if (rev.verdict === 'skip') {
-                    badgeColor = '#FF4D6D';
-                    badgeLabel = 'Skip';
-                    badgeTextColor = '#FFFFFF';
-                  }
-
-                  return (
-                    <View key={rev._id} style={styles.userReviewItem}>
-                      {/* Header */}
-                      <View style={styles.rowBetween}>
-                        <View style={styles.reviewUserLeft}>
-                          {rev.user.picture ? (
-                            <Image source={{ uri: rev.user.picture }} style={styles.reviewUserAvatar} />
-                          ) : (
-                            <View style={[styles.reviewUserAvatar, styles.avatarPlaceholder]}>
-                              <Text style={styles.reviewAvatarText}>{(rev.user.username || 'U').slice(0, 1).toUpperCase()}</Text>
-                            </View>
-                          )}
-                          <View>
-                            <Text style={styles.reviewAuthorName}>{rev.user.username}</Text>
-                            <Text style={styles.reviewTimeAgo}>{formatRelativeTime(rev.createdAt)}</Text>
-                          </View>
-                        </View>
-
-                        <View style={[styles.verdictBadgeSmall, { backgroundColor: badgeColor }]}>
-                          <Text style={[styles.verdictBadgeSmallText, { color: badgeTextColor }]}>{badgeLabel}</Text>
-                        </View>
-                      </View>
-
-                      {/* Content */}
-                      {rev.isSpoiler && !isSpoilerVisible ? (
-                        <View style={styles.spoilerBox}>
-                          <Text style={styles.spoilerHiddenText}>This review contains spoilers.</Text>
-                          <TouchableOpacity
-                            style={styles.showSpoilerPill}
-                            onPress={() => setUnmaskedSpoilers((prev) => ({ ...prev, [rev._id]: true }))}
-                          >
-                            <Text style={styles.showSpoilerPillText}>Show Spoilers</Text>
-                          </TouchableOpacity>
-                        </View>
-                      ) : (
-                        <View style={styles.reviewBodyContainer}>
-                          <Text
-                            style={styles.reviewBodyText}
-                            numberOfLines={isExpanded ? undefined : 3}
-                          >
-                            {rev.content}
-                          </Text>
-                          {rev.content.length > 120 && !isExpanded ? (
-                            <TouchableOpacity onPress={() => setExpandedReviews((prev) => ({ ...prev, [rev._id]: true }))}>
-                              <Text style={styles.moreExpanderText}>... more</Text>
-                            </TouchableOpacity>
-                          ) : null}
-                        </View>
-                      )}
-
-                      {/* Footer Actions */}
-                      <View style={styles.reviewActionFooter}>
-                        <TouchableOpacity
-                          style={styles.actionCountItem}
-                          onPress={() => handleLikeReview(rev._id)}
-                          activeOpacity={0.7}
-                        >
-                          <Ionicons
-                            name={isLiked ? 'heart' : 'heart-outline'}
-                            size={18}
-                            color={isLiked ? '#FF4D6D' : '#D1D5DB'}
-                          />
-                          <Text style={styles.actionCountText}>{likeCount}</Text>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity style={styles.actionCountItem} activeOpacity={0.7}>
-                          <Ionicons name="chatbubble-outline" size={17} color="#D1D5DB" />
-                          <Text style={styles.actionCountText}>{rev.commentsCount || 0}</Text>
-                        </TouchableOpacity>
-                      </View>
-                    </View>
-                  );
-                })
+                    return (
+                      <ReviewCardItem
+                        key={rev._id}
+                        rev={rev}
+                        isExpanded={isExpanded}
+                        isSpoilerVisible={isSpoilerVisible}
+                        isLiked={isLiked}
+                        likeCount={likeCount}
+                        onUnmaskSpoiler={handleUnmaskSpoiler}
+                        onExpandReview={handleExpandReview}
+                        onLikeReview={handleLikeReview}
+                        onOpenComments={openCommentsModal}
+                      />
+                    );
+                  })}
+                  {filteredReviews.length > visibleReviewCount && (
+                    <TouchableOpacity
+                      style={styles.showMoreReviewsButton}
+                      onPress={() => setVisibleReviewCount((c) => c + INITIAL_REVIEWS_CAP)}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={styles.showMoreReviewsText}>Show more reviews</Text>
+                      <Ionicons name="chevron-down" size={15} color="#C4B5FD" style={{ marginLeft: 6 }} />
+                    </TouchableOpacity>
+                  )}
+                </>
               )}
             </View>
           </View>
@@ -2131,6 +2635,7 @@ export default function MediaDetailScreen() {
       ) : null}
 
       {renderCollectionModal()}
+      {renderCommentsModal()}
     </View>
   );
 }
@@ -2315,7 +2820,7 @@ const styles = StyleSheet.create({
     borderRadius: 24,
   },
   primaryPurpleButtonActive: {
-    backgroundColor: '#6D28D9',
+    backgroundColor: '#10B981',
   },
   primaryPurpleButtonText: {
     color: '#FFFFFF',
@@ -2410,28 +2915,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: 12,
   },
-  bmsBadge: {
-    width: 38,
-    height: 38,
-    borderRadius: 10,
-    backgroundColor: '#E50914',
+  ticketLogoContainer: {
+    width: 40,
+    height: 40,
+    borderRadius: 8,
+    backgroundColor: '#FFFFFF',
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 12,
+    padding: 3,
   },
-  districtBadge: {
-    width: 38,
-    height: 38,
-    borderRadius: 10,
-    backgroundColor: '#8B5CF6',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 12,
-  },
-  bmsBadgeText: {
-    color: '#FFFFFF',
-    fontWeight: '900',
-    fontSize: 16,
+  ticketPlatformLogo: {
+    width: '100%',
+    height: '100%',
   },
   ticketInfoCol: {
     flex: 1,
@@ -3405,5 +3901,212 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     marginBottom: 10,
+  },
+
+  // ── Comments Modal Styles ──
+  commentsModalOverlay: {
+    flex: 1,
+  },
+  commentsModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.75)',
+    justifyContent: 'flex-end',
+  },
+  commentsModalSheet: {
+    backgroundColor: '#0E0B19',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    maxHeight: '82%',
+    minHeight: '48%',
+    borderWidth: 1,
+    borderColor: '#241F38',
+    paddingBottom: 24,
+  },
+  commentsModalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#1A1629',
+  },
+  commentsModalHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  commentsModalTitle: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  commentsCountBadge: {
+    backgroundColor: '#261F47',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 10,
+    marginLeft: 8,
+  },
+  commentsCountBadgeText: {
+    color: '#C4B5FD',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  originalReviewBanner: {
+    backgroundColor: '#141024',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#1F1B36',
+  },
+  originalReviewAuthor: {
+    color: '#FFFFFF',
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  originalReviewVerdict: {
+    color: '#A855F7',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  originalReviewText: {
+    color: '#9CA3AF',
+    fontSize: 12,
+    marginTop: 4,
+    lineHeight: 16,
+  },
+  commentsLoadingContainer: {
+    paddingVertical: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+  },
+  commentsLoadingText: {
+    color: '#8E8A9F',
+    fontSize: 12.5,
+    fontWeight: '500',
+  },
+  commentsEmptyContainer: {
+    paddingVertical: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  commentsEmptyTitle: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  commentsEmptySubtitle: {
+    color: '#8E8A9F',
+    fontSize: 12,
+    marginTop: 4,
+    textAlign: 'center',
+    paddingHorizontal: 30,
+  },
+  commentsListScroll: {
+    paddingHorizontal: 16,
+    flexGrow: 1,
+  },
+  commentItemCard: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  commentContentCol: {
+    flex: 1,
+    backgroundColor: '#141126',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderWidth: 1,
+    borderColor: '#241F38',
+  },
+  commentMetaRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  commentUsername: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  commentTimestamp: {
+    color: '#6B7280',
+    fontSize: 10.5,
+  },
+  commentBodyText: {
+    color: '#E5E7EB',
+    fontSize: 12.5,
+    lineHeight: 17,
+  },
+  commentReplyButton: {
+    alignSelf: 'flex-start',
+    marginTop: 6,
+  },
+  commentReplyButtonText: {
+    color: '#A855F7',
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  replyingToBanner: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: '#1A1430',
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderTopWidth: 1,
+    borderTopColor: '#2D224E',
+  },
+  replyingToText: {
+    color: '#C4B5FD',
+    fontSize: 11.5,
+  },
+  commentInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingTop: 8,
+    gap: 10,
+  },
+  commentTextInput: {
+    flex: 1,
+    backgroundColor: '#161324',
+    borderWidth: 1,
+    borderColor: '#2B2642',
+    borderRadius: 20,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    color: '#FFFFFF',
+    fontSize: 13,
+    maxHeight: 80,
+  },
+  commentSendBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#8B5CF6',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  commentSendBtnDisabled: {
+    opacity: 0.4,
+  },
+  showMoreReviewsButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#14141C',
+    borderWidth: 1,
+    borderColor: '#2B2642',
+    borderRadius: 12,
+    paddingVertical: 12,
+    marginTop: 6,
+  },
+  showMoreReviewsText: {
+    color: '#C4B5FD',
+    fontSize: 13,
+    fontWeight: '600',
   },
 });
