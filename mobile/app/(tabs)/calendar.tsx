@@ -5,15 +5,18 @@ import {
   StyleSheet,
   TouchableOpacity,
   FlatList,
-  Image,
   ActivityIndicator,
   Modal,
   Dimensions,
   StatusBar,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { api } from '../../src/api/client';
+import { getTmdbImageUrl } from '../../src/utils/tmdbImages';
+import { DEVICE_PROFILE } from '../../src/utils/deviceTier';
+import { CalendarSkeleton } from '../../src/components/skeletons/ScreenSkeletons';
 import { AppHeader } from '../../src/components/ui/AppHeader';
 import {
   MenuOverlay,
@@ -61,6 +64,124 @@ const FULL_MONTH_NAMES = [
 ];
 
 const WEEKDAY_NAMES = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+
+function parseDateBadge(dateStr: string) {
+  const parts = dateStr.split('-');
+  if (parts.length !== 3) return { weekday: '', day: '', month: '' };
+  const y = parseInt(parts[0], 10);
+  const m = parseInt(parts[1], 10) - 1;
+  const d = parseInt(parts[2], 10);
+  const dateObj = new Date(Date.UTC(y, m, d));
+
+  const weekday = WEEKDAY_NAMES[dateObj.getUTCDay()] || '';
+  const day = String(d).padStart(2, '0');
+  const month = (MONTH_NAMES[m] || '').toUpperCase();
+
+  return { weekday, day, month };
+}
+
+interface CalendarMediaCardProps {
+  item: ScheduleItem;
+  showInterest: boolean;
+  onPress: (item: ScheduleItem) => void;
+}
+
+const CalendarMediaCard = React.memo(function CalendarMediaCard({
+  item,
+  showInterest,
+  onPress,
+}: CalendarMediaCardProps) {
+  const posterUrl = getTmdbImageUrl(item.posterPath, 'w342');
+
+  return (
+    <TouchableOpacity
+      style={styles.cardContainer}
+      onPress={() => onPress(item)}
+      activeOpacity={0.85}
+    >
+      <View style={styles.posterWrapper}>
+        {posterUrl ? (
+          <Image
+            source={{ uri: posterUrl }}
+            style={styles.posterImage}
+            contentFit="cover"
+            cachePolicy="memory-disk"
+            transition={DEVICE_PROFILE.imageTransitionMs}
+            recyclingKey={`${item.mediaType}-${item.tmdbId}`}
+          />
+        ) : (
+          <View style={styles.posterPlaceholder}>
+            <Ionicons
+              name={item.mediaType === 'tv' ? 'tv-outline' : 'film-outline'}
+              size={32}
+              color="#4B5563"
+            />
+          </View>
+        )}
+
+        {/* Genuine Interest Indicator (Upcoming Tab only) */}
+        {showInterest && item.interestedCount && item.interestedCount > 0 ? (
+          <View style={styles.interestBadge}>
+            <Ionicons name="flame" size={12} color="#FF6B2C" />
+            <Text style={styles.interestText}>{item.interestedCount}</Text>
+          </View>
+        ) : null}
+      </View>
+
+      <Text style={styles.itemTitle} numberOfLines={1}>
+        {item.title}
+      </Text>
+      <Text style={styles.itemMeta} numberOfLines={1}>
+        {item.availabilityLabel}
+      </Text>
+    </TouchableOpacity>
+  );
+});
+
+interface CalendarDateGroupProps {
+  group: ScheduleGroup;
+  isUpcomingTab: boolean;
+  onPressItem: (item: ScheduleItem) => void;
+}
+
+const CalendarDateGroup = React.memo(function CalendarDateGroup({
+  group,
+  isUpcomingTab,
+  onPressItem,
+}: CalendarDateGroupProps) {
+  const { weekday, day, month } = parseDateBadge(group.date);
+
+  return (
+    <View style={styles.groupContainer}>
+      {/* Left Vertical Date Badge */}
+      <View style={styles.dateBadgeColumn}>
+        <Text style={styles.dateBadgeWeekday}>{weekday}</Text>
+        <Text style={styles.dateBadgeDay}>{day}</Text>
+        <Text style={styles.dateBadgeMonth}>{month}</Text>
+      </View>
+
+      {/* Right 2-Column Content Grid */}
+      <View style={styles.groupContentColumn}>
+        {group.items && group.items.length > 0 ? (
+          <View style={styles.itemsGrid}>
+            {group.items.map((item) => (
+              <CalendarMediaCard
+                key={`${item.mediaType}-${item.tmdbId}`}
+                item={item}
+                showInterest={isUpcomingTab}
+                onPress={onPressItem}
+              />
+            ))}
+          </View>
+        ) : (
+          <View style={styles.emptyGroupContainer}>
+            <Text style={styles.emptyGroupText}>No releases found for this date.</Text>
+          </View>
+        )}
+      </View>
+    </View>
+  );
+});
 
 export default function CalendarTab() {
   // Navigation & Overlays
@@ -215,7 +336,7 @@ export default function CalendarTab() {
   };
 
   // Open item in genuine detail screen
-  const handlePressItem = (item: ScheduleItem) => {
+  const handlePressItem = useCallback((item: ScheduleItem) => {
     router.push({
       pathname: '/media/[id]',
       params: {
@@ -223,101 +344,19 @@ export default function CalendarTab() {
         type: item.mediaType,
       },
     });
-  };
-
-  // Format date helper for badge
-  const parseDateBadge = (dateStr: string) => {
-    const parts = dateStr.split('-');
-    if (parts.length !== 3) return { weekday: '', day: '', month: '' };
-    const y = parseInt(parts[0], 10);
-    const m = parseInt(parts[1], 10) - 1;
-    const d = parseInt(parts[2], 10);
-    const dateObj = new Date(Date.UTC(y, m, d));
-
-    const weekday = WEEKDAY_NAMES[dateObj.getUTCDay()] || '';
-    const day = String(d).padStart(2, '0');
-    const month = (MONTH_NAMES[m] || '').toUpperCase();
-
-    return { weekday, day, month };
-  };
-
-  // Render individual movie/show card in 2-column grid
-  const renderItemCard = (item: ScheduleItem) => {
-    const posterUrl = item.posterPath
-      ? `https://image.tmdb.org/t/p/w342${item.posterPath}`
-      : null;
-
-    return (
-      <TouchableOpacity
-        key={`${item.mediaType}-${item.tmdbId}`}
-        style={styles.cardContainer}
-        onPress={() => handlePressItem(item)}
-        activeOpacity={0.85}
-      >
-        <View style={styles.posterWrapper}>
-          {posterUrl ? (
-            <Image
-              source={{ uri: posterUrl }}
-              style={styles.posterImage}
-              resizeMode="cover"
-            />
-          ) : (
-            <View style={styles.posterPlaceholder}>
-              <Ionicons
-                name={item.mediaType === 'tv' ? 'tv-outline' : 'film-outline'}
-                size={32}
-                color="#4B5563"
-              />
-            </View>
-          )}
-
-          {/* Genuine Interest Indicator (Upcoming Tab only) */}
-          {activeTab === 'upcoming' && item.interestedCount && item.interestedCount > 0 ? (
-            <View style={styles.interestBadge}>
-              <Ionicons name="flame" size={12} color="#FF6B2C" />
-              <Text style={styles.interestText}>{item.interestedCount}</Text>
-            </View>
-          ) : null}
-        </View>
-
-        <Text style={styles.itemTitle} numberOfLines={1}>
-          {item.title}
-        </Text>
-        <Text style={styles.itemMeta} numberOfLines={1}>
-          {item.availabilityLabel}
-        </Text>
-      </TouchableOpacity>
-    );
-  };
+  }, []);
 
   // Render a date group
-  const renderDateGroup = ({ item: group }: { item: ScheduleGroup }) => {
-    const { weekday, day, month } = parseDateBadge(group.date);
-
-    return (
-      <View style={styles.groupContainer}>
-        {/* Left Vertical Date Badge */}
-        <View style={styles.dateBadgeColumn}>
-          <Text style={styles.dateBadgeWeekday}>{weekday}</Text>
-          <Text style={styles.dateBadgeDay}>{day}</Text>
-          <Text style={styles.dateBadgeMonth}>{month}</Text>
-        </View>
-
-        {/* Right 2-Column Content Grid */}
-        <View style={styles.groupContentColumn}>
-          {group.items && group.items.length > 0 ? (
-            <View style={styles.itemsGrid}>
-              {group.items.map((item) => renderItemCard(item))}
-            </View>
-          ) : (
-            <View style={styles.emptyGroupContainer}>
-              <Text style={styles.emptyGroupText}>No releases found for this date.</Text>
-            </View>
-          )}
-        </View>
-      </View>
-    );
-  };
+  const renderDateGroup = useCallback(
+    ({ item: group }: { item: ScheduleGroup }) => (
+      <CalendarDateGroup
+        group={group}
+        isUpcomingTab={activeTab === 'upcoming'}
+        onPressItem={handlePressItem}
+      />
+    ),
+    [activeTab, handlePressItem]
+  );
 
   // Calendar bottom sheet component
   const renderCalendarModal = () => {
@@ -677,11 +716,8 @@ export default function CalendarTab() {
           )}
 
           {/* Main Release Calendar Feed */}
-          {isLoading ? (
-            <View style={styles.loadingContainer}>
-              <ActivityIndicator size="large" color="#8B5CF6" />
-              <Text style={styles.loadingText}>Loading releases...</Text>
-            </View>
+          {isLoading && groups.length === 0 ? (
+            <CalendarSkeleton />
           ) : groups.length === 0 ? (
             <View style={styles.emptyContainer}>
               <Ionicons name="calendar-outline" size={44} color="#6B7280" />
@@ -697,6 +733,7 @@ export default function CalendarTab() {
               data={groups}
               keyExtractor={(item) => item.date}
               renderItem={renderDateGroup}
+              windowSize={DEVICE_PROFILE.listWindowSize}
               contentContainerStyle={styles.listContent}
               showsVerticalScrollIndicator={false}
               onEndReached={handleLoadMore}

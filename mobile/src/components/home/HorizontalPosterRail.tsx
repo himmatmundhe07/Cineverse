@@ -1,16 +1,18 @@
-import React from 'react';
+import React, { useCallback } from 'react';
 import {
   View,
   Text,
   TouchableOpacity,
   StyleSheet,
-  Image,
   FlatList,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Typography, Layout } from '../../constants';
 import { MediaCard } from '../../types';
 import { formatInterestedCount } from '../../utils/formatters';
+import { getTmdbImageUrl } from '../../utils/tmdbImages';
+import { DEVICE_PROFILE } from '../../utils/deviceTier';
 
 const CARD_WIDTH = 120;
 const CARD_HEIGHT = CARD_WIDTH / Layout.posterAspectRatio; // 180
@@ -25,7 +27,77 @@ interface HorizontalPosterRailProps {
   rightAction?: React.ReactNode;
 }
 
-export function HorizontalPosterRail({
+const PosterRailCard = React.memo(function PosterRailCard({
+  item,
+  onPressCard,
+  showHypeCount,
+  showRating,
+}: {
+  item: MediaCard;
+  onPressCard: (item: MediaCard) => void;
+  showHypeCount: boolean;
+  showRating: boolean;
+}) {
+  const posterUri = getTmdbImageUrl(item.posterPath, 'w342');
+
+  return (
+    <TouchableOpacity
+      style={styles.card}
+      onPress={() => onPressCard(item)}
+      activeOpacity={0.85}
+    >
+      <View style={styles.posterWrapper}>
+        {posterUri ? (
+          <Image
+            source={{ uri: posterUri }}
+            style={styles.poster}
+            contentFit="cover"
+            cachePolicy="memory-disk"
+            recyclingKey={String(item.tmdbId)}
+            transition={DEVICE_PROFILE.imageTransitionMs}
+          />
+        ) : (
+          <View style={[styles.poster, styles.posterPlaceholder]}>
+            <Ionicons name="film-outline" size={24} color="#666" />
+          </View>
+        )}
+
+        {/* Industry tag badge */}
+        {item.industry && (
+          <View style={styles.industryBadge}>
+            <Text style={styles.industryBadgeText}>
+              {getIndustryShort(item.industry)}
+            </Text>
+          </View>
+        )}
+      </View>
+
+      <Text style={styles.title} numberOfLines={2}>
+        {item.title}
+      </Text>
+
+      {showHypeCount && item.communityStats?.interestedCount > 0 && (
+        <View style={styles.statRow}>
+          <Ionicons name="flame" size={12} color="#FF6B2C" />
+          <Text style={styles.hypeText}>
+            {formatInterestedCount(item.communityStats.interestedCount)}
+          </Text>
+        </View>
+      )}
+
+      {showRating && item.communityStats?.averageStars > 0 && (
+        <View style={styles.statRow}>
+          <Ionicons name="star" size={11} color="#F59E0B" />
+          <Text style={styles.ratingText}>
+            {item.communityStats.averageStars.toFixed(1)}
+          </Text>
+        </View>
+      )}
+    </TouchableOpacity>
+  );
+});
+
+export const HorizontalPosterRail = React.memo(function HorizontalPosterRail({
   data,
   onPressCard,
   headerIcon,
@@ -34,66 +106,19 @@ export function HorizontalPosterRail({
   showRating = false,
   rightAction,
 }: HorizontalPosterRailProps) {
-  const renderItem = ({ item }: { item: MediaCard }) => {
-    const posterUri = item.posterPath
-      ? item.posterPath.startsWith('http')
-        ? item.posterPath
-        : `https://image.tmdb.org/t/p/w342${item.posterPath}`
-      : null;
+  const renderItem = useCallback(
+    ({ item }: { item: MediaCard }) => (
+      <PosterRailCard
+        item={item}
+        onPressCard={onPressCard}
+        showHypeCount={showHypeCount}
+        showRating={showRating}
+      />
+    ),
+    [onPressCard, showHypeCount, showRating]
+  );
 
-    return (
-      <TouchableOpacity
-        style={styles.card}
-        onPress={() => onPressCard(item)}
-        activeOpacity={0.85}
-      >
-        <View style={styles.posterWrapper}>
-          {posterUri ? (
-            <Image
-              source={{ uri: posterUri }}
-              style={styles.poster}
-              resizeMode="cover"
-            />
-          ) : (
-            <View style={[styles.poster, styles.posterPlaceholder]}>
-              <Ionicons name="film-outline" size={24} color="#666" />
-            </View>
-          )}
-
-          {/* Industry tag badge */}
-          {item.industry && (
-            <View style={styles.industryBadge}>
-              <Text style={styles.industryBadgeText}>
-                {getIndustryShort(item.industry)}
-              </Text>
-            </View>
-          )}
-        </View>
-
-        <Text style={styles.title} numberOfLines={2}>
-          {item.title}
-        </Text>
-
-        {showHypeCount && item.communityStats?.interestedCount > 0 && (
-          <View style={styles.statRow}>
-            <Ionicons name="flame" size={12} color="#FF6B2C" />
-            <Text style={styles.hypeText}>
-              {formatInterestedCount(item.communityStats.interestedCount)}
-            </Text>
-          </View>
-        )}
-
-        {showRating && item.communityStats?.averageStars > 0 && (
-          <View style={styles.statRow}>
-            <Ionicons name="star" size={11} color="#F59E0B" />
-            <Text style={styles.ratingText}>
-              {item.communityStats.averageStars.toFixed(1)}
-            </Text>
-          </View>
-        )}
-      </TouchableOpacity>
-    );
-  };
+  const keyExtractor = useCallback((item: MediaCard) => item._id, []);
 
   return (
     <View style={styles.container}>
@@ -122,15 +147,18 @@ export function HorizontalPosterRail({
         <FlatList
           data={data}
           renderItem={renderItem}
-          keyExtractor={(item) => item._id}
+          keyExtractor={keyExtractor}
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.listContent}
+          initialNumToRender={4}
+          maxToRenderPerBatch={4}
+          windowSize={DEVICE_PROFILE.listWindowSize}
         />
       )}
     </View>
   );
-}
+});
 
 function getIndustryShort(industry: string): string {
   const map: Record<string, string> = {

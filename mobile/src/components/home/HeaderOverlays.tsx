@@ -5,12 +5,14 @@ import {
   StyleSheet,
   TouchableOpacity,
   ScrollView,
-  Image,
   Alert,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useAuth } from '../../context/AuthContext';
+import { getTmdbImageUrl } from '../../utils/tmdbImages';
+import { DEVICE_PROFILE } from '../../utils/deviceTier';
 import {
   CineverseNotification,
   fetchNotifications,
@@ -140,24 +142,33 @@ interface BrowseByOverlayProps {
 }
 
 export function BrowseByOverlay({ onClose }: BrowseByOverlayProps) {
-  const categoryGrid = [
-    { id: 'category', label: 'Category', icon: 'grid-outline' as const },
-    { id: 'genre', label: 'Genre', icon: 'dice-outline' as const },
-    { id: 'country', label: 'Country', icon: 'globe-outline' as const },
-    { id: 'language', label: 'Language', icon: 'language-outline' as const },
-    { id: 'family', label: 'Family Friendly', icon: 'people-outline' as const },
-    { id: 'awards', label: 'Award Winners', icon: 'trophy-outline' as const },
-    { id: 'select', label: 'Moctale Select', icon: 'shield-checkmark-outline' as const },
-    { id: 'anime', label: 'Anime', icon: 'sparkles-outline' as const },
-    { id: 'franchise', label: 'Franchise', icon: 'film-outline' as const },
+  const categoryGrid: Array<{
+    id: string;
+    label: string;
+    icon: keyof typeof Ionicons.glyphMap;
+  }> = [
+    { id: 'category', label: 'Category', icon: 'grid-outline' },
+    { id: 'genre', label: 'Genre', icon: 'dice-outline' },
+    { id: 'country', label: 'Country', icon: 'globe-outline' },
+    { id: 'language', label: 'Language', icon: 'language-outline' },
+    { id: 'family', label: 'Family Friendly', icon: 'people-outline' },
+    { id: 'awards', label: 'Award Winners', icon: 'trophy-outline' },
+    { id: 'select', label: 'Cineverse Select', icon: 'shield-checkmark-outline' },
+    { id: 'anime', label: 'Anime', icon: 'sparkles-outline' },
+    { id: 'franchise', label: 'Franchise', icon: 'film-outline' },
   ];
 
-  const handleSelect = (categoryName: string) => {
+  const handleSelectDedicated = (pathname: '/browse/following-activity' | '/browse/monthly-ranking' | '/browse/top-100') => {
+    onClose();
+    router.push(pathname as any);
+  };
+
+  const handleSelectCategory = (categorySlug: string) => {
     onClose();
     router.push({
-      pathname: '/search',
-      params: { category: categoryName },
-    });
+      pathname: '/browse/[category]',
+      params: { category: categorySlug },
+    } as any);
   };
 
   return (
@@ -168,7 +179,7 @@ export function BrowseByOverlay({ onClose }: BrowseByOverlayProps) {
       <TouchableOpacity
         style={styles.followingCard}
         activeOpacity={0.7}
-        onPress={() => handleSelect('Following Activity')}
+        onPress={() => handleSelectDedicated('/browse/following-activity')}
       >
         <Ionicons name="pulse-outline" size={22} color="#A78BFA" />
         <Text style={styles.followingText}>Following Activity</Text>
@@ -179,7 +190,7 @@ export function BrowseByOverlay({ onClose }: BrowseByOverlayProps) {
         <TouchableOpacity
           style={styles.twoColCard}
           activeOpacity={0.7}
-          onPress={() => handleSelect('Monthly Ranking')}
+          onPress={() => handleSelectDedicated('/browse/monthly-ranking')}
         >
           <Ionicons name="calendar-outline" size={22} color="#FFFFFF" />
           <Text style={styles.cardLabelText}>Monthly Ranking</Text>
@@ -188,7 +199,7 @@ export function BrowseByOverlay({ onClose }: BrowseByOverlayProps) {
         <TouchableOpacity
           style={styles.twoColCard}
           activeOpacity={0.7}
-          onPress={() => handleSelect('Top 100')}
+          onPress={() => handleSelectDedicated('/browse/top-100')}
         >
           <Ionicons name="ribbon-outline" size={22} color="#FFFFFF" />
           <Text style={styles.cardLabelText}>Top 100</Text>
@@ -202,7 +213,7 @@ export function BrowseByOverlay({ onClose }: BrowseByOverlayProps) {
             key={item.id}
             style={styles.gridCard}
             activeOpacity={0.7}
-            onPress={() => handleSelect(item.label)}
+            onPress={() => handleSelectCategory(item.id)}
           >
             <Ionicons name={item.icon} size={22} color="#FFFFFF" />
             <Text style={styles.cardLabelText} numberOfLines={2}>
@@ -276,7 +287,7 @@ export function NotificationsOverlay({ onClose }: NotificationsOverlayProps) {
     const posterUri = notif.posterPath
       ? notif.posterPath.startsWith('http')
         ? notif.posterPath
-        : `https://image.tmdb.org/t/p/w185${notif.posterPath}`
+        : getTmdbImageUrl(notif.posterPath, 'w185')
       : null;
 
     return (
@@ -288,7 +299,14 @@ export function NotificationsOverlay({ onClose }: NotificationsOverlayProps) {
       >
         {isSocial ? (
           notif.userAvatar ? (
-            <Image source={{ uri: notif.userAvatar }} style={styles.notifAvatar} />
+            <Image
+              source={{ uri: notif.userAvatar }}
+              style={styles.notifAvatar}
+              contentFit="cover"
+              cachePolicy="memory-disk"
+              transition={DEVICE_PROFILE.imageTransitionMs}
+              recyclingKey={`overlay-avatar-${notif._id}`}
+            />
           ) : (
             <View style={styles.notifAvatarPlaceholder}>
               <Text style={styles.notifAvatarInitial}>
@@ -297,7 +315,14 @@ export function NotificationsOverlay({ onClose }: NotificationsOverlayProps) {
             </View>
           )
         ) : posterUri ? (
-          <Image source={{ uri: posterUri }} style={styles.notifThumbnail} resizeMode="cover" />
+          <Image
+            source={{ uri: posterUri }}
+            style={styles.notifThumbnail}
+            contentFit="cover"
+            cachePolicy="memory-disk"
+            transition={DEVICE_PROFILE.imageTransitionMs}
+            recyclingKey={`overlay-poster-${notif._id}`}
+          />
         ) : (
           <View style={[styles.notifThumbnail, styles.thumbnailPlaceholder]}>
             <Ionicons name="film-outline" size={20} color="#8B5CF6" />

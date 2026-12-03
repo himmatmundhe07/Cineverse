@@ -14,6 +14,7 @@ import React, {
   useContext,
   useState,
   useCallback,
+  useMemo,
   useRef,
   ReactNode,
 } from 'react';
@@ -26,6 +27,8 @@ export interface MediaStatus {
   isWatchlisted: boolean;
   isWatched: boolean;
   watchlistPriority?: 'asap' | 'weekend' | 'someday';
+  isInterested?: boolean;
+  interestedCount?: number;
 }
 
 export interface WatchlistItem {
@@ -124,17 +127,22 @@ interface UserActivityContextType {
   toggleSaveCollection: (collectionId: string) => Promise<void>;
   deleteCollection: (collectionId: string) => Promise<void>;
 
-  // ── Refresh signals (for Library tab and Profile to know when to reload) ──
+  // ── Interest Sync ──
+  toggleInterest: (tmdbId: number, mediaType: string) => Promise<{ isInterested: boolean; interestedCount: number }>;
+
+  // ── Refresh signals (for Library tab, Home, and Profile to know when to reload) ──
   watchlistVersion: number;
   historyVersion: number;
   collectionsVersion: number;
   reviewsVersion: number;
   profileVersion: number;
+  interestVersion: number;
   triggerReviewsSync: () => void;
   triggerProfileSync: () => void;
+  triggerInterestSync: () => void;
 
   // ── Load media status for a single item ──
-  loadMediaStatus: (tmdbId: number, mediaType: string) => Promise<MediaStatus>;
+  loadMediaStatus: (tmdbId: number, mediaType: string, force?: boolean) => Promise<MediaStatus>;
 }
 
 // ── Context Setup ──────────────────────────────────────────────────
@@ -164,9 +172,13 @@ export const UserActivityProvider = ({ children }: { children: ReactNode }) => {
   const [isLoadingCollections, setIsLoadingCollections] = useState(false);
   const [collectionsVersion, setCollectionsVersion] = useState(0);
 
-  // Reviews & Profile Sync signals
+  // Reviews, Profile & Interest Sync signals
   const [reviewsVersion, setReviewsVersion] = useState(0);
   const [profileVersion, setProfileVersion] = useState(0);
+  const [interestVersion, setInterestVersion] = useState(0);
+
+  const mediaStatusesRef = useRef(mediaStatuses);
+  mediaStatusesRef.current = mediaStatuses;
 
   const triggerReviewsSync = useCallback(() => {
     setReviewsVersion((v) => v + 1);
@@ -174,6 +186,10 @@ export const UserActivityProvider = ({ children }: { children: ReactNode }) => {
 
   const triggerProfileSync = useCallback(() => {
     setProfileVersion((v) => v + 1);
+  }, []);
+
+  const triggerInterestSync = useCallback(() => {
+    setInterestVersion((v) => v + 1);
   }, []);
 
   // ── Helper: set per-media status in cache ──
@@ -185,16 +201,15 @@ export const UserActivityProvider = ({ children }: { children: ReactNode }) => {
     }));
   }, []);
 
-  // ── Load media status from server (watchlist + history check) ──
-  const loadMediaStatus = useCallback(async (tmdbId: number, mediaType: string): Promise<MediaStatus> => {
+  // ── Load media status from server (watchlist + history + interest check) ──
+  const loadMediaStatus = useCallback(async (tmdbId: number, mediaType: string, _force = true): Promise<MediaStatus> => {
     const key = `${tmdbId}:${mediaType}`;
-    // Return cached immediately if available
-    if (mediaStatuses[key]) return mediaStatuses[key];
 
     try {
-      const [wlRes, whRes] = await Promise.allSettled([
+      const [wlRes, whRes, intRes] = await Promise.allSettled([
         api.get<{ success: boolean; inWatchlist: boolean; priority?: string }>(`/social/watchlist/status/${tmdbId}?type=${mediaType}`),
         api.get<{ success: boolean; watched: boolean }>(`/social/watch-history/status/${tmdbId}?type=${mediaType}`),
+        api.get<{ success: boolean; isInterested: boolean; interestedCount: number }>(`/social/interest/${tmdbId}?type=${mediaType}`),
       ]);
 
       const inWatchlist = wlRes.status === 'fulfilled' && wlRes.value.success ? wlRes.value.inWatchlist : false;
@@ -202,14 +217,64 @@ export const UserActivityProvider = ({ children }: { children: ReactNode }) => {
         ? wlRes.value.priority as 'asap' | 'weekend' | 'someday'
         : 'someday';
       const watched = whRes.status === 'fulfilled' && whRes.value.success ? whRes.value.watched : false;
+      const isInterested = intRes.status === 'fulfilled' && intRes.value.success ? !!intRes.value.isInterested : false;
+      const interestedCount = intRes.status === 'fulfilled' && intRes.value.success ? (intRes.value.interestedCount || 0) : 0;
 
-      const status: MediaStatus = { isWatchlisted: inWatchlist, isWatched: watched, watchlistPriority: priority };
+      const status: MediaStatus = {
+        isWatchlisted: inWatchlist,
+        isWatched: watched,
+        watchlistPriority: priority,
+        isInterested,
+        interestedCount,
+      };
       setStatusFor(tmdbId, mediaType, status);
       return status;
     } catch {
-      return { isWatchlisted: false, isWatched: false };
+      return mediaStatusesRef.current[key] || { isWatchlisted: false, isWatched: false, isInterested: false, interestedCount: 0 };
     }
-  }, [mediaStatuses, setStatusFor]);
+  }, [setStatusFor]);
+
+  // ── Toggle Interest with Optimistic Update & Global Sync ──
+  const toggleInterest = useCallback(async (
+    tmdbId: number,
+    mediaType: string
+  ): Promise<{ isInterested: boolean; interestedCount: number }> => {
+    const key = `${tmdbId}:${mediaType}`;
+    const current = mediaStatusesRef.current[key] || {};
+    const prevInterested = Boolean(current.isInterested);
+    const prevCount = current.interestedCount ?? 0;
+
+    const optimisticInterested = !prevInterested;
+    const optimisticCount = prevInterested ? Math.max(0, prevCount - 1) : prevCount + 1;
+
+    setStatusFor(tmdbId, mediaType, {
+      isInterested: optimisticInterested,
+      interestedCount: optimisticCount,
+    });
+
+    try {
+      const res = await api.post<{ success: boolean; isInterested: boolean; interestedCount: number }>(
+        `/social/interest/${tmdbId}`,
+        { mediaType }
+      );
+      if (res.success) {
+        setStatusFor(tmdbId, mediaType, {
+          isInterested: res.isInterested,
+          interestedCount: res.interestedCount,
+        });
+        setInterestVersion((v) => v + 1);
+        return { isInterested: res.isInterested, interestedCount: res.interestedCount };
+      }
+      throw new Error('Failed to update interest');
+    } catch (err) {
+      // Rollback on failure
+      setStatusFor(tmdbId, mediaType, {
+        isInterested: prevInterested,
+        interestedCount: prevCount,
+      });
+      throw err;
+    }
+  }, [setStatusFor]);
 
   // ── Watchlist ──────────────────────────────────────────────────
 
@@ -466,46 +531,87 @@ export const UserActivityProvider = ({ children }: { children: ReactNode }) => {
     setCollectionsVersion((v) => v + 1);
   }, []);
 
+  const contextValue = useMemo<UserActivityContextType>(
+    () => ({
+      mediaStatuses,
+      // Watchlist
+      watchlist,
+      isLoadingWatchlist,
+      fetchWatchlist,
+      addToWatchlist,
+      removeFromWatchlist,
+      updateWatchlistPriority,
+      isWatchlisted,
+      // History
+      historyGroups,
+      isLoadingHistory,
+      fetchHistory,
+      markAsWatched,
+      removeFromWatched,
+      isWatched,
+      // Collections
+      myCollections,
+      savedCollections,
+      isLoadingCollections,
+      fetchCollections,
+      createCollection,
+      toggleItemInCollection,
+      toggleSaveCollection,
+      deleteCollection,
+      // Interest
+      toggleInterest,
+      // Versions & Sync Triggers
+      watchlistVersion,
+      historyVersion,
+      collectionsVersion,
+      reviewsVersion,
+      profileVersion,
+      interestVersion,
+      triggerReviewsSync,
+      triggerProfileSync,
+      triggerInterestSync,
+      // Status loader
+      loadMediaStatus,
+    }),
+    [
+      mediaStatuses,
+      watchlist,
+      isLoadingWatchlist,
+      fetchWatchlist,
+      addToWatchlist,
+      removeFromWatchlist,
+      updateWatchlistPriority,
+      isWatchlisted,
+      historyGroups,
+      isLoadingHistory,
+      fetchHistory,
+      markAsWatched,
+      removeFromWatched,
+      isWatched,
+      myCollections,
+      savedCollections,
+      isLoadingCollections,
+      fetchCollections,
+      createCollection,
+      toggleItemInCollection,
+      toggleSaveCollection,
+      deleteCollection,
+      toggleInterest,
+      watchlistVersion,
+      historyVersion,
+      collectionsVersion,
+      reviewsVersion,
+      profileVersion,
+      interestVersion,
+      triggerReviewsSync,
+      triggerProfileSync,
+      triggerInterestSync,
+      loadMediaStatus,
+    ]
+  );
+
   return (
-    <UserActivityContext.Provider
-      value={{
-        mediaStatuses,
-        // Watchlist
-        watchlist,
-        isLoadingWatchlist,
-        fetchWatchlist,
-        addToWatchlist,
-        removeFromWatchlist,
-        updateWatchlistPriority,
-        isWatchlisted,
-        // History
-        historyGroups,
-        isLoadingHistory,
-        fetchHistory,
-        markAsWatched,
-        removeFromWatched,
-        isWatched,
-        // Collections
-        myCollections,
-        savedCollections,
-        isLoadingCollections,
-        fetchCollections,
-        createCollection,
-        toggleItemInCollection,
-        toggleSaveCollection,
-        deleteCollection,
-        // Versions & Sync Triggers
-        watchlistVersion,
-        historyVersion,
-        collectionsVersion,
-        reviewsVersion,
-        profileVersion,
-        triggerReviewsSync,
-        triggerProfileSync,
-        // Status loader
-        loadMediaStatus,
-      }}
-    >
+    <UserActivityContext.Provider value={contextValue}>
       {children}
     </UserActivityContext.Provider>
   );

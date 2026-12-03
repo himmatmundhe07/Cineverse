@@ -5,22 +5,33 @@ import {
   Text,
   TouchableOpacity,
   StyleSheet,
-  Image,
+  Modal,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Typography, Layout } from '../../constants';
-import { MediaCard } from '../../types';
+import { Layout } from '../../constants';
 import { formatInterestedCount } from '../../utils/formatters';
+import { getTmdbImageUrl } from '../../utils/tmdbImages';
+import { DEVICE_PROFILE } from '../../utils/deviceTier';
+import {
+  MostInterestedItem,
+  MostInterestedPeriod,
+} from '../../services/mostInterestedService';
+import { MostInterestedSkeleton } from '../skeletons/DashboardSkeletons';
 
 interface MostInterestedRailProps {
-  data: MediaCard[];
-  onPressCard: (item: MediaCard) => void;
-  onLongPressCard?: (item: MediaCard) => void;
-  timeFilter?: string;
-  onChangeTimeFilter?: (filter: string) => void;
+  data: MostInterestedItem[];
+  totalEligible?: number;
+  isLoading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
+  onExploreUpcoming?: () => void;
+  onPressCard: (item: MostInterestedItem) => void;
+  timeFilter: MostInterestedPeriod;
+  onChangeTimeFilter: (filter: MostInterestedPeriod) => void;
 }
 
-const TIME_FILTER_OPTIONS = [
+const TIME_FILTER_OPTIONS: Array<{ id: MostInterestedPeriod; label: string }> = [
   { id: 'this_week', label: 'This Week' },
   { id: 'this_month', label: 'This Month' },
   { id: 'this_quarter', label: 'This Quarter' },
@@ -28,35 +39,51 @@ const TIME_FILTER_OPTIONS = [
   { id: 'all_time', label: 'All Time' },
 ];
 
-export function MostInterestedRail({
+function formatShortReleaseDate(dateStr?: string): string {
+  if (!dateStr) return 'TBA';
+  const d = new Date(dateStr);
+  if (isNaN(d.getTime())) return 'TBA';
+  return d.toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+export const MostInterestedRail = React.memo(function MostInterestedRail({
   data,
+  totalEligible = 0,
+  isLoading = false,
+  error = null,
+  onRetry,
+  onExploreUpcoming,
   onPressCard,
-  onLongPressCard,
-  timeFilter: externalFilter,
+  timeFilter,
   onChangeTimeFilter,
 }: MostInterestedRailProps) {
-  const [internalFilter, setInternalFilter] = useState('all_time');
   const [isDropdownVisible, setIsDropdownVisible] = useState(false);
+  const [isExploreModalVisible, setIsExploreModalVisible] = useState(false);
 
-  const activeFilterId = externalFilter || internalFilter;
-  const activeLabel = TIME_FILTER_OPTIONS.find((o) => o.id === activeFilterId)?.label || 'All Time';
+  const activeLabel =
+    TIME_FILTER_OPTIONS.find((o) => o.id === timeFilter)?.label || 'All Time';
 
-  const handleSelectFilter = (id: string) => {
-    setInternalFilter(id);
-    onChangeTimeFilter?.(id);
+  const topFiveData = data.slice(0, 5);
+  const hasMoreThanFive = totalEligible > 5 || data.length > 5;
+
+  const handleSelectFilter = (id: MostInterestedPeriod) => {
+    onChangeTimeFilter(id);
     setIsDropdownVisible(false);
   };
 
   const renderItem = useCallback(
-    ({ item, index }: { item: MediaCard; index: number }) => (
+    ({ item, index }: { item: MostInterestedItem; index: number }) => (
       <HypeCard
         item={item}
-        rank={index + 1}
+        rank={item.rank || index + 1}
         onPress={() => onPressCard(item)}
-        onLongPress={() => onLongPressCard?.(item)}
       />
     ),
-    [onPressCard, onLongPressCard]
+    [onPressCard]
   );
 
   return (
@@ -67,65 +94,179 @@ export function MostInterestedRail({
           <Image
             source={require('../../../assets/image.png')}
             style={styles.headerFireIcon}
-            resizeMode="contain"
+            contentFit="contain"
           />
           <Text style={styles.headerTitle}>Most Interested</Text>
         </View>
 
-        {/* In-place Dropdown Anchor */}
-        <View style={styles.dropdownAnchor}>
-          <TouchableOpacity
-            style={styles.filterPill}
-            onPress={() => setIsDropdownVisible((prev) => !prev)}
-            activeOpacity={0.7}
-          >
-            <Text style={styles.filterPillText}>{activeLabel}</Text>
-            <Ionicons
-              name={isDropdownVisible ? 'chevron-up' : 'chevron-down'}
-              size={12}
-              color="#D1D5DB"
-              style={{ marginLeft: 4 }}
-            />
-          </TouchableOpacity>
+        <View style={styles.headerRightControls}>
+          {hasMoreThanFive && !isLoading ? (
+            <TouchableOpacity
+              style={styles.seeAllPill}
+              onPress={() => setIsExploreModalVisible(true)}
+              activeOpacity={0.75}
+            >
+              <Text style={styles.seeAllText}>Explore</Text>
+            </TouchableOpacity>
+          ) : null}
 
-          {/* Simple Dropdown Menu Right At Its Place */}
-          {isDropdownVisible && (
-            <View style={styles.inlineDropdownMenu}>
-              {TIME_FILTER_OPTIONS.map((option) => {
-                const isSelected = option.id === activeFilterId;
-                return (
-                  <TouchableOpacity
-                    key={option.id}
-                    style={[styles.inlineDropdownItem, isSelected && styles.inlineDropdownItemActive]}
-                    onPress={() => handleSelectFilter(option.id)}
-                    activeOpacity={0.7}
-                  >
-                    <Text style={[styles.inlineDropdownItemText, isSelected && styles.inlineDropdownItemTextActive]}>
-                      {option.label}
-                    </Text>
-                    {isSelected && <Ionicons name="checkmark" size={14} color="#FF6B2C" />}
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          )}
+          {/* In-place Dropdown Anchor */}
+          <View style={styles.dropdownAnchor}>
+            <TouchableOpacity
+              style={styles.filterPill}
+              onPress={() => setIsDropdownVisible((prev) => !prev)}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.filterPillText}>{activeLabel}</Text>
+              <Ionicons
+                name={isDropdownVisible ? 'chevron-up' : 'chevron-down'}
+                size={12}
+                color="#D1D5DB"
+                style={{ marginLeft: 4 }}
+              />
+            </TouchableOpacity>
+
+            {/* Simple Dropdown Menu Right At Its Place */}
+            {isDropdownVisible && (
+              <View style={styles.inlineDropdownMenu}>
+                {TIME_FILTER_OPTIONS.map((option) => {
+                  const isSelected = option.id === timeFilter;
+                  return (
+                    <TouchableOpacity
+                      key={option.id}
+                      style={[
+                        styles.inlineDropdownItem,
+                        isSelected && styles.inlineDropdownItemActive,
+                      ]}
+                      onPress={() => handleSelectFilter(option.id)}
+                      activeOpacity={0.7}
+                    >
+                      <Text
+                        style={[
+                          styles.inlineDropdownItemText,
+                          isSelected && styles.inlineDropdownItemTextActive,
+                        ]}
+                      >
+                        {option.label}
+                      </Text>
+                      {isSelected && <Ionicons name="checkmark" size={14} color="#FF6B2C" />}
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            )}
+          </View>
         </View>
       </View>
 
-      {/* Horizontal Hype Cards */}
-      <FlatList
-        data={data}
-        renderItem={renderItem}
-        keyExtractor={(item) => item._id}
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.listContent}
-        snapToInterval={CARD_WIDTH + 12}
-        decelerationRate="fast"
-      />
+      {/* States: Loading Skeleton | Error | Empty | Ranked List */}
+      {isLoading ? (
+        <MostInterestedSkeleton hideHeader />
+      ) : error && topFiveData.length === 0 ? (
+        <View style={styles.stateBox}>
+          <Ionicons name="cloud-offline-outline" size={24} color="#EF4444" />
+          <Text style={styles.stateTitle}>Unable to load Most Interested</Text>
+          <Text style={styles.stateSubText}>{error}</Text>
+          {onRetry ? (
+            <TouchableOpacity style={styles.retryBtn} onPress={onRetry} activeOpacity={0.8}>
+              <Text style={styles.retryBtnText}>Retry</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      ) : topFiveData.length === 0 ? (
+        <View style={styles.stateBox}>
+          <Image
+            source={require('../../../assets/image.png')}
+            style={{ width: 28, height: 28, opacity: 0.75 }}
+            contentFit="contain"
+          />
+          <Text style={styles.stateTitle}>No upcoming interest rankings yet</Text>
+          <Text style={styles.stateSubText}>
+            Tap "I'm Interested" on upcoming movies or shows to track them here.
+          </Text>
+          {onExploreUpcoming ? (
+            <TouchableOpacity
+              style={styles.exploreEmptyBtn}
+              onPress={onExploreUpcoming}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.exploreEmptyBtnText}>Browse Upcoming</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      ) : (
+        <FlatList
+          data={topFiveData}
+          renderItem={renderItem}
+          keyExtractor={(item) => `${item.mediaType}:${item.tmdbId}`}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.listContent}
+          snapToInterval={CARD_WIDTH + 12}
+          decelerationRate="fast"
+          ListFooterComponent={
+            hasMoreThanFive ? (
+              <TouchableOpacity
+                style={styles.moreCard}
+                onPress={() => setIsExploreModalVisible(true)}
+                activeOpacity={0.8}
+              >
+                <Ionicons name="arrow-forward-circle-outline" size={28} color="#FF6B2C" />
+                <Text style={styles.moreCardText}>View All ({data.length})</Text>
+              </TouchableOpacity>
+            ) : undefined
+          }
+        />
+      )}
+
+      {/* Full Ranked Vertical List Modal when > 5 titles exist */}
+      <Modal
+        visible={isExploreModalVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setIsExploreModalVisible(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHeader}>
+              <View style={styles.headerLeft}>
+                <Image
+                  source={require('../../../assets/image.png')}
+                  style={styles.headerFireIcon}
+                  contentFit="contain"
+                />
+                <Text style={styles.modalTitle}>Most Interested ({activeLabel})</Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setIsExploreModalVisible(false)}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              >
+                <Ionicons name="close" size={22} color="#FFFFFF" />
+              </TouchableOpacity>
+            </View>
+
+            <FlatList
+              data={data}
+              keyExtractor={(item) => `full:${item.mediaType}:${item.tmdbId}`}
+              contentContainerStyle={styles.modalListContent}
+              renderItem={({ item, index }) => (
+                <HypeCard
+                  item={item}
+                  rank={item.rank || index + 1}
+                  fullWidth
+                  onPress={() => {
+                    setIsExploreModalVisible(false);
+                    onPressCard(item);
+                  }}
+                />
+              )}
+            />
+          </View>
+        </View>
+      </Modal>
     </View>
   );
-}
+});
 
 // ── Individual Hype Card ────────────────────────────────────────
 
@@ -134,36 +275,21 @@ const POSTER_WIDTH = 54;
 const POSTER_HEIGHT = 78;
 
 interface HypeCardProps {
-  item: MediaCard;
+  item: MostInterestedItem;
   rank: number;
+  fullWidth?: boolean;
   onPress: () => void;
-  onLongPress: () => void;
 }
 
-function HypeCard({ item, rank, onPress, onLongPress }: HypeCardProps) {
-  const releaseInfo = item.releaseDate
-    ? new Date(item.releaseDate).toLocaleDateString('en-GB', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-      })
-    : 'TBA';
-
-  const isUpcoming = item.releaseDate
-    ? new Date(item.releaseDate) > new Date()
-    : false;
-
-  const posterUri = item.posterPath
-    ? item.posterPath.startsWith('http')
-      ? item.posterPath
-      : `https://image.tmdb.org/t/p/w342${item.posterPath}`
-    : null;
+const HypeCard = React.memo<HypeCardProps>(({ item, rank, fullWidth = false, onPress }) => {
+  const releaseInfo = formatShortReleaseDate(item.releaseDate);
+  const posterUri = getTmdbImageUrl(item.posterPath, 'w185');
+  const availabilityLabel = item.releaseType || (item.mediaType === 'tv' ? 'Show' : 'In Theatre');
 
   return (
     <TouchableOpacity
-      style={styles.card}
+      style={[styles.card, fullWidth && styles.cardFullWidth]}
       onPress={onPress}
-      onLongPress={onLongPress}
       activeOpacity={0.8}
     >
       {/* Giant Rank Number matching screenshot */}
@@ -175,7 +301,10 @@ function HypeCard({ item, rank, onPress, onLongPress }: HypeCardProps) {
           <Image
             source={{ uri: posterUri }}
             style={styles.poster}
-            resizeMode="cover"
+            contentFit="cover"
+            cachePolicy="memory-disk"
+            recyclingKey={String(item.tmdbId)}
+            transition={DEVICE_PROFILE.imageTransitionMs}
           />
         ) : (
           <View style={[styles.poster, styles.posterPlaceholder]}>
@@ -190,22 +319,22 @@ function HypeCard({ item, rank, onPress, onLongPress }: HypeCardProps) {
           {item.title}
         </Text>
         <Text style={styles.cardSubtitle} numberOfLines={1}>
-          {releaseInfo} • {isUpcoming ? 'In Theatre' : 'Released'}
+          {releaseInfo} • {availabilityLabel}
         </Text>
         <View style={styles.hypeRow}>
           <Image
             source={require('../../../assets/image.png')}
             style={styles.cardFireIcon}
-            resizeMode="contain"
+            contentFit="contain"
           />
           <Text style={styles.hypeCount}>
-            {formatInterestedCount(item.communityStats.interestedCount)} Interested
+            {formatInterestedCount(item.interestedCount || 0)} Interested
           </Text>
         </View>
       </View>
     </TouchableOpacity>
   );
-}
+});
 
 const styles = StyleSheet.create({
   container: {
@@ -218,6 +347,24 @@ const styles = StyleSheet.create({
     paddingHorizontal: Layout.screenPaddingH,
     marginBottom: 14,
     zIndex: 100,
+  },
+  headerRightControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  seeAllPill: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 6,
+    backgroundColor: 'rgba(255, 107, 44, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 107, 44, 0.35)',
+  },
+  seeAllText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#FF6B2C',
   },
   dropdownAnchor: {
     position: 'relative',
@@ -262,6 +409,57 @@ const styles = StyleSheet.create({
     gap: 12,
   },
 
+  // ── Loading / Empty / Error Box ──
+  stateBox: {
+    marginHorizontal: Layout.screenPaddingH,
+    backgroundColor: '#120F24',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#241E3A',
+    paddingVertical: 20,
+    paddingHorizontal: 16,
+    alignItems: 'center',
+    gap: 6,
+  },
+  stateTitle: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
+    marginTop: 2,
+  },
+  stateSubText: {
+    color: '#9CA3AF',
+    fontSize: 12.5,
+    textAlign: 'center',
+    lineHeight: 17,
+  },
+  retryBtn: {
+    marginTop: 6,
+    backgroundColor: '#8B5CF6',
+    paddingHorizontal: 16,
+    paddingVertical: 7,
+    borderRadius: 16,
+  },
+  retryBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  exploreEmptyBtn: {
+    marginTop: 6,
+    backgroundColor: 'rgba(255, 107, 44, 0.16)',
+    borderWidth: 1,
+    borderColor: '#FF6B2C',
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 16,
+  },
+  exploreEmptyBtnText: {
+    color: '#FF6B2C',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+
   // ── Card Styles ────────────────────────────────────────────────
   card: {
     width: CARD_WIDTH,
@@ -273,6 +471,26 @@ const styles = StyleSheet.create({
     gap: 12,
     borderWidth: 1,
     borderColor: '#241E3A',
+  },
+  cardFullWidth: {
+    width: '100%',
+    marginBottom: 10,
+  },
+  moreCard: {
+    width: 112,
+    height: 104,
+    backgroundColor: '#120F24',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#241E3A',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 6,
+  },
+  moreCardText: {
+    color: '#FF6B2C',
+    fontSize: 12,
+    fontWeight: '700',
   },
   rankNumber: {
     fontSize: 52,
@@ -359,5 +577,37 @@ const styles = StyleSheet.create({
   inlineDropdownItemTextActive: {
     color: '#FFFFFF',
     fontWeight: '700',
+  },
+
+  // ── Full List Modal ─────────────────────────────────────────────
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.75)',
+    justifyContent: 'flex-end',
+  },
+  modalSheet: {
+    backgroundColor: '#0B0B0F',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    maxHeight: '85%',
+    borderWidth: 1,
+    borderColor: '#241E3A',
+    paddingBottom: 24,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#1D1830',
+  },
+  modalTitle: {
+    color: '#FFFFFF',
+    fontSize: 17,
+    fontWeight: '800',
+  },
+  modalListContent: {
+    padding: 16,
   },
 });

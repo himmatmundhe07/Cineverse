@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { User, AuthResponse, RegisterResponse } from '../types/auth';
 import { storage } from '../utils/storage';
-import { api } from '../api/client';
+import { api, setApiAuthToken } from '../api/client';
 
 interface AuthContextType {
   user: User | null;
@@ -41,6 +41,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         const storedUser = await storage.getUser();
 
         if (storedToken) {
+          setApiAuthToken(storedToken);
           setToken(storedToken);
           if (storedUser) setUser(storedUser);
 
@@ -52,11 +53,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           } catch (e: any) {
             // If token expired/invalid, clear session
             if (e?.status === 401) {
+              setApiAuthToken(null);
               await storage.clearAll();
               setToken(null);
               setUser(null);
             }
           }
+        } else {
+          setApiAuthToken(null);
         }
       } catch (err) {
         console.error('Failed to restore session:', err);
@@ -97,6 +101,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const login = async (identifier: string, password: string): Promise<AuthResponse> => {
     const res = await api.post<AuthResponse>('/auth/login', { identifier, password });
     if (res.token && res.user) {
+      setApiAuthToken(res.token);
       await storage.setToken(res.token);
       await storage.setUser(res.user);
       setToken(res.token);
@@ -109,6 +114,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const loginWithGoogle = async (payload: { token?: string; userInfo?: any }): Promise<AuthResponse> => {
     const res = await api.post<AuthResponse>('/auth/google', payload);
     if (res.token && res.user) {
+      setApiAuthToken(res.token);
       await storage.setToken(res.token);
       await storage.setUser(res.user);
       setToken(res.token);
@@ -139,6 +145,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     } catch (e) {
       // Ignore network errors on logout so user can always log out locally
     } finally {
+      setApiAuthToken(null);
       await storage.clearAll();
       setToken(null);
       setUser(null);

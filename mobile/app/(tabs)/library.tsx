@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -6,7 +6,6 @@ import {
   TouchableOpacity,
   ScrollView,
   FlatList,
-  Image,
   ActivityIndicator,
   Modal,
   TextInput,
@@ -14,10 +13,13 @@ import {
   StatusBar,
   Alert,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { api } from '../../src/api/client';
 import { storage } from '../../src/utils/storage';
+import { getTmdbImageUrl } from '../../src/utils/tmdbImages';
+import { LibrarySkeleton } from '../../src/components/skeletons/ScreenSkeletons';
 import { AppHeader } from '../../src/components/ui/AppHeader';
 import {
   MenuOverlay,
@@ -85,6 +87,9 @@ export default function LibraryTab() {
     fetchCollections,
     createCollection,
     toggleSaveCollection,
+    watchlistVersion,
+    historyVersion,
+    collectionsVersion,
   } = useUserActivity();
 
   // 1. Collections State
@@ -113,6 +118,20 @@ export default function LibraryTab() {
 
   // Priority Change Modal State
   const [priorityModalItem, setPriorityModalItem] = useState<WatchlistItem | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
+  const lastFetchedAtRef = useRef<number>(0);
+  const isSelfFetchingRef = useRef<boolean>(false);
+  const isDirtyRef = useRef<boolean>(false);
+  const prevVersionsRef = useRef({
+    w: watchlistVersion,
+    h: historyVersion,
+    c: collectionsVersion,
+  });
+  const lastHistoryFilterRef = useRef<{ type: HistoryMediaType; q: string }>({
+    type: historyMediaType,
+    q: historySearchQuery.trim(),
+  });
 
   useEffect(() => {
     fetchNotifications('all', 1, 1)
@@ -120,18 +139,74 @@ export default function LibraryTab() {
       .catch(() => {});
   }, []);
 
-  // Fetch when tab is focused or parameters change
+  // Mark stale whenever external screens mutate watchlist, history, or collections
+  useEffect(() => {
+    const changed =
+      prevVersionsRef.current.w !== watchlistVersion ||
+      prevVersionsRef.current.h !== historyVersion ||
+      prevVersionsRef.current.c !== collectionsVersion;
+
+    prevVersionsRef.current = {
+      w: watchlistVersion,
+      h: historyVersion,
+      c: collectionsVersion,
+    };
+
+    if (changed && !isSelfFetchingRef.current) {
+      isDirtyRef.current = true;
+    }
+  }, [watchlistVersion, historyVersion, collectionsVersion]);
+
+  const refreshLibraryData = useCallback(async () => {
+    isSelfFetchingRef.current = true;
+    lastFetchedAtRef.current = Date.now();
+    isDirtyRef.current = false;
+    try {
+      await Promise.allSettled([
+        fetchCollections(),
+        fetchWatchlist(),
+        fetchHistory({ type: historyMediaType, q: historySearchQuery.trim() }),
+      ]);
+    } finally {
+      setTimeout(() => {
+        isSelfFetchingRef.current = false;
+      }, 0);
+    }
+  }, [fetchCollections, fetchWatchlist, fetchHistory, historyMediaType, historySearchQuery]);
+
+  const handlePullRefresh = useCallback(async () => {
+    setIsRefreshing(true);
+    try {
+      await refreshLibraryData();
+    } finally {
+      setIsRefreshing(false);
+    }
+  }, [refreshLibraryData]);
+
+  // Cooldown-aware focus refresh: avoids 4 redundant calls when switching tabs rapidly within 60s
   useFocusEffect(
     useCallback(() => {
-      fetchCollections();
-      fetchWatchlist();
-      fetchHistory({ type: historyMediaType, q: historySearchQuery.trim() });
-    }, [fetchCollections, fetchWatchlist, fetchHistory, historyMediaType, historySearchQuery])
-  );
+      const now = Date.now();
+      const cooldownExpired = now - lastFetchedAtRef.current >= 60_000;
+      const currentQuery = historySearchQuery.trim();
+      const historyFilterChanged =
+        lastHistoryFilterRef.current.type !== historyMediaType ||
+        lastHistoryFilterRef.current.q !== currentQuery;
 
-  useEffect(() => {
-    fetchHistory({ type: historyMediaType, q: historySearchQuery.trim() });
-  }, [historyMediaType, historySearchQuery, fetchHistory]);
+      if (lastFetchedAtRef.current === 0 || cooldownExpired || isDirtyRef.current) {
+        lastHistoryFilterRef.current = { type: historyMediaType, q: currentQuery };
+        refreshLibraryData();
+      } else if (historyFilterChanged) {
+        lastHistoryFilterRef.current = { type: historyMediaType, q: currentQuery };
+        isSelfFetchingRef.current = true;
+        fetchHistory({ type: historyMediaType, q: currentQuery }).finally(() => {
+          setTimeout(() => {
+            isSelfFetchingRef.current = false;
+          }, 0);
+        });
+      }
+    }, [refreshLibraryData, fetchHistory, historyMediaType, historySearchQuery])
+  );
 
   // ── Handlers for Collections ──
   const handleCreateCollection = async () => {
@@ -391,11 +466,8 @@ export default function LibraryTab() {
         )}
 
         {/* List of Collections */}
-        {isLoadingCollections ? (
-          <View style={styles.centerContainer}>
-            <ActivityIndicator size="large" color="#8B5CF6" />
-            <Text style={styles.loadingText}>Loading collections...</Text>
-          </View>
+        {isLoadingCollections && filteredCollections.length === 0 ? (
+          <LibrarySkeleton section="collections" />
         ) : filteredCollections.length === 0 ? (
           <View style={styles.centerContainer}>
             <Ionicons name="albums-outline" size={48} color="#4B5563" style={{ marginBottom: 12 }} />
@@ -413,19 +485,28 @@ export default function LibraryTab() {
             data={filteredCollections}
             keyExtractor={(item) => item._id}
             contentContainerStyle={styles.collectionsListContent}
+            refreshing={isRefreshing}
+            onRefresh={handlePullRefresh}
             renderItem={({ item }) => {
-              const coverUri = item.coverImageUrl
-                ? (item.coverImageUrl.startsWith('http')
-                    ? item.coverImageUrl
-                    : `https://image.tmdb.org/t/p/w780${item.coverImageUrl}`)
-                : null;
+              const coverUri = getTmdbImageUrl(item.coverImageUrl, 'w780');
 
               return (
-                <View style={styles.collectionCard}>
+                <TouchableOpacity
+                  style={styles.collectionCard}
+                  onPress={() => router.push(`/collection/${item._id}` as any)}
+                  activeOpacity={0.8}
+                >
                   {/* Cover */}
                   <View style={styles.collectionCoverWrapper}>
                     {coverUri ? (
-                      <Image source={{ uri: coverUri }} style={styles.collectionCoverImage} resizeMode="cover" />
+                      <Image
+                        source={{ uri: coverUri }}
+                        style={styles.collectionCoverImage}
+                        contentFit="cover"
+                        cachePolicy="memory-disk"
+                        transition={150}
+                        recyclingKey={`col-${item._id}`}
+                      />
                     ) : (
                       <View style={styles.collectionCoverPlaceholder}>
                         <Ionicons name="albums-outline" size={40} color="#5C5778" />
@@ -455,7 +536,7 @@ export default function LibraryTab() {
                       <Text style={styles.collectionMetaText}>{`${item.likesCount || 0} like`}</Text>
                     </View>
                   </View>
-                </View>
+                </TouchableOpacity>
               );
             }}
           />
@@ -578,11 +659,8 @@ export default function LibraryTab() {
         </View>
 
         {/* List of Watch Later Items */}
-        {isLoadingWatchlist ? (
-          <View style={styles.centerContainer}>
-            <ActivityIndicator size="large" color="#8B5CF6" />
-            <Text style={styles.loadingText}>Loading Watch Later...</Text>
-          </View>
+        {isLoadingWatchlist && filteredWatchlist.length === 0 ? (
+          <LibrarySkeleton section="watch_later" />
         ) : filteredWatchlist.length === 0 ? (
           <View style={styles.centerContainer}>
             <Ionicons name="time-outline" size={48} color="#4B5563" style={{ marginBottom: 12 }} />
@@ -594,10 +672,10 @@ export default function LibraryTab() {
             data={filteredWatchlist}
             keyExtractor={(item) => item._id}
             contentContainerStyle={styles.watchLaterListContent}
+            refreshing={isRefreshing}
+            onRefresh={handlePullRefresh}
             renderItem={({ item }) => {
-              const posterUri = item.posterPath
-                ? `https://image.tmdb.org/t/p/w185${item.posterPath}`
-                : null;
+              const posterUri = getTmdbImageUrl(item.posterPath, 'w185');
               const year = item.releaseDate ? item.releaseDate.substring(0, 4) : '';
               const isActionsRevealed = revealedActionsItemId === item._id;
 
@@ -611,7 +689,14 @@ export default function LibraryTab() {
                   >
                     {/* Poster */}
                     {posterUri ? (
-                      <Image source={{ uri: posterUri }} style={styles.watchLaterPoster} resizeMode="cover" />
+                      <Image
+                        source={{ uri: posterUri }}
+                        style={styles.watchLaterPoster}
+                        contentFit="cover"
+                        cachePolicy="memory-disk"
+                        transition={150}
+                        recyclingKey={`wl-${item._id}`}
+                      />
                     ) : (
                       <View style={[styles.watchLaterPoster, styles.watchLaterPosterPlaceholder]}>
                         <Ionicons name="film-outline" size={24} color="#8E8A9F" />
@@ -738,11 +823,8 @@ export default function LibraryTab() {
         </View>
 
         {/* History Grouped Month-Wise */}
-        {isLoadingHistory ? (
-          <View style={styles.centerContainer}>
-            <ActivityIndicator size="large" color="#8B5CF6" />
-            <Text style={styles.loadingText}>Loading Watch History...</Text>
-          </View>
+        {isLoadingHistory && historyGroups.length === 0 ? (
+          <LibrarySkeleton section="watch_history" />
         ) : historyGroups.length === 0 ? (
           <View style={styles.centerContainer}>
             <Ionicons name="refresh-outline" size={48} color="#4B5563" style={{ marginBottom: 12 }} />
@@ -754,6 +836,8 @@ export default function LibraryTab() {
             data={historyGroups}
             keyExtractor={(item) => item.month}
             contentContainerStyle={styles.historyListContent}
+            refreshing={isRefreshing}
+            onRefresh={handlePullRefresh}
             renderItem={({ item: monthGroup }) => (
               <View style={styles.monthGroupBlock}>
                 {/* Month Heading */}
@@ -761,9 +845,7 @@ export default function LibraryTab() {
 
                 {/* Items in that month */}
                 {monthGroup.items.map((hItem) => {
-                  const posterUri = hItem.posterPath
-                    ? `https://image.tmdb.org/t/p/w185${hItem.posterPath}`
-                    : null;
+                  const posterUri = getTmdbImageUrl(hItem.posterPath, 'w185');
                   const year = hItem.releaseDate ? hItem.releaseDate.substring(0, 4) : '';
 
                   // Verdict badge color & label
@@ -794,7 +876,14 @@ export default function LibraryTab() {
                     >
                       {/* Poster */}
                       {posterUri ? (
-                        <Image source={{ uri: posterUri }} style={styles.historyPoster} resizeMode="cover" />
+                        <Image
+                          source={{ uri: posterUri }}
+                          style={styles.historyPoster}
+                          contentFit="cover"
+                          cachePolicy="memory-disk"
+                          transition={150}
+                          recyclingKey={`hist-${hItem._id}`}
+                        />
                       ) : (
                         <View style={[styles.historyPoster, styles.watchLaterPosterPlaceholder]}>
                           <Ionicons name="film-outline" size={24} color="#8E8A9F" />

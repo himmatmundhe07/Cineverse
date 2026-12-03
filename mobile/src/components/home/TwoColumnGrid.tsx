@@ -4,19 +4,20 @@ import {
   Text,
   TouchableOpacity,
   StyleSheet,
-  Image,
   Dimensions,
-  FlatList,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Typography, Layout } from '../../constants';
 import { MediaCard } from '../../types';
+import { getTmdbImageUrl } from '../../utils/tmdbImages';
+import { DEVICE_PROFILE } from '../../utils/deviceTier';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const GRID_GAP = 12;
 const GRID_PADDING = Layout.screenPaddingH;
-const CARD_WIDTH = (SCREEN_WIDTH - GRID_PADDING * 2 - GRID_GAP) / 2;
-const CARD_HEIGHT = CARD_WIDTH / Layout.posterAspectRatio;
+const CARD_WIDTH = Math.floor((SCREEN_WIDTH - GRID_PADDING * 2 - GRID_GAP) / 2);
+const CARD_HEIGHT = Math.round(CARD_WIDTH / Layout.posterAspectRatio);
 
 interface TwoColumnGridProps {
   data: MediaCard[];
@@ -27,7 +28,7 @@ interface TwoColumnGridProps {
   showYearTag?: boolean;      // "Movie • 2023" tags (Editor's Pick style)
 }
 
-export function TwoColumnGrid({
+export const TwoColumnGrid = React.memo(function TwoColumnGrid({
   data,
   onPressCard,
   headerIcon,
@@ -35,15 +36,6 @@ export function TwoColumnGrid({
   showMediaTypeTag = true,
   showYearTag = false,
 }: TwoColumnGridProps) {
-  const renderItem = ({ item }: { item: MediaCard }) => (
-    <GridCard
-      item={item}
-      onPress={() => onPressCard(item)}
-      showMediaTypeTag={showMediaTypeTag}
-      showYearTag={showYearTag}
-    />
-  );
-
   return (
     <View style={styles.container}>
       {/* Section Header */}
@@ -52,35 +44,38 @@ export function TwoColumnGrid({
         <Text style={styles.headerTitle}>{headerTitle}</Text>
       </View>
 
-      {/* 2-Column Grid */}
-      <FlatList
-        data={data}
-        renderItem={renderItem}
-        keyExtractor={(item) => item._id}
-        numColumns={2}
-        scrollEnabled={false}
-        columnWrapperStyle={styles.row}
-        contentContainerStyle={styles.gridContent}
-      />
+      {/* 2-Column Flex Grid (avoids nested VirtualizedList overhead inside outer FlatList) */}
+      <View style={styles.gridContent}>
+        {data.map((item) => (
+          <GridCard
+            key={item._id}
+            item={item}
+            onPressCard={onPressCard}
+            showMediaTypeTag={showMediaTypeTag}
+            showYearTag={showYearTag}
+          />
+        ))}
+      </View>
     </View>
   );
-}
+});
 
 // ── Individual Grid Card ─────────────────────────────────────────
 
 interface GridCardProps {
   item: MediaCard;
-  onPress: () => void;
+  onPressCard: (item: MediaCard) => void;
   showMediaTypeTag: boolean;
   showYearTag: boolean;
 }
 
-function GridCard({ item, onPress, showMediaTypeTag, showYearTag }: GridCardProps) {
-  const posterUri = item.posterPath
-    ? item.posterPath.startsWith('http')
-      ? item.posterPath
-      : `https://image.tmdb.org/t/p/w500${item.posterPath}`
-    : null;
+const GridCard = React.memo(function GridCard({
+  item,
+  onPressCard,
+  showMediaTypeTag,
+  showYearTag,
+}: GridCardProps) {
+  const posterUri = getTmdbImageUrl(item.posterPath, 'w342');
 
   const getTag = () => {
     if (item.customTag) {
@@ -101,7 +96,7 @@ function GridCard({ item, onPress, showMediaTypeTag, showYearTag }: GridCardProp
   return (
     <TouchableOpacity
       style={styles.card}
-      onPress={onPress}
+      onPress={() => onPressCard(item)}
       activeOpacity={0.85}
     >
       {/* Poster with 14px rounded corners matching screenshot */}
@@ -110,7 +105,10 @@ function GridCard({ item, onPress, showMediaTypeTag, showYearTag }: GridCardProp
           <Image
             source={{ uri: posterUri }}
             style={styles.poster}
-            resizeMode="cover"
+            contentFit="cover"
+            cachePolicy="memory-disk"
+            recyclingKey={String(item.tmdbId)}
+            transition={DEVICE_PROFILE.imageTransitionMs}
           />
         ) : (
           <View style={[styles.poster, styles.posterPlaceholder]}>
@@ -130,7 +128,7 @@ function GridCard({ item, onPress, showMediaTypeTag, showYearTag }: GridCardProp
       )}
     </TouchableOpacity>
   );
-}
+});
 
 const styles = StyleSheet.create({
   container: {
@@ -150,12 +148,11 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
   },
   gridContent: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
     paddingHorizontal: GRID_PADDING,
-    gap: GRID_GAP,
-  },
-  row: {
-    gap: GRID_GAP,
-    marginBottom: GRID_GAP,
+    rowGap: GRID_GAP,
   },
   card: {
     width: CARD_WIDTH,
