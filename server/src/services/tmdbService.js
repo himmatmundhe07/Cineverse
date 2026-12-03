@@ -1,6 +1,7 @@
 import dns from 'dns';
 import NodeCache from 'node-cache';
 import { Movie } from '../models/Movie.js';
+import { Person } from '../models/Person.js';
 import { SearchCache } from '../models/SearchCache.js';
 import { OttWeeklySpotlight, OttFeaturedHistory } from '../models/OttSpotlight.js';
 
@@ -23,12 +24,32 @@ dns.lookup = function (hostname, options, callback) {
   return originalDnsLookup.call(dns, hostname, options, callback);
 };
 
-// ── 1. Layer-1 In-Memory RAM Cache (10-minute TTL) ────────────────────
-const ramCache = new NodeCache({
+// ── 1. Layer-1 In-Memory RAM Cache (Default 10-minute TTL, capped for 512MB hosts) ──
+export const ramCache = new NodeCache({
   stdTTL: 600, // 10 minutes in seconds
   checkperiod: 120, // purge expired keys every 2 minutes
+  maxKeys: 400, // cap entries safely for Render's 512MB RAM tier
   useClones: false,
 });
+
+// Evict oldest key if maxKeys is reached so NodeCache never throws ECACHEFULL
+const rawRamSet = ramCache.set.bind(ramCache);
+ramCache.set = (key, val, ttl) => {
+  try {
+    return ttl !== undefined ? rawRamSet(key, val, ttl) : rawRamSet(key, val);
+  } catch (err) {
+    if (err?.errorcode === 'ECACHEFULL') {
+      const oldestKey = ramCache.keys()[0];
+      if (oldestKey) ramCache.del(oldestKey);
+      try {
+        return ttl !== undefined ? rawRamSet(key, val, ttl) : rawRamSet(key, val);
+      } catch {
+        return false;
+      }
+    }
+    throw err;
+  }
+};
 
 // ── 2. In-flight Request Deduplication Map ─────────────────────────────
 const inFlightRequests = new Map();
@@ -36,7 +57,7 @@ const inFlightRequests = new Map();
 /**
  * Deduplicates concurrent identical requests
  */
-async function deduplicateRequest(key, fetchFn) {
+export async function deduplicateRequest(key, fetchFn) {
   if (inFlightRequests.has(key)) {
     return inFlightRequests.get(key);
   }
@@ -122,14 +143,16 @@ export function getISOWeekKey(d = new Date()) {
   return `${date.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
 }
 
-// ── 5. Search Movies with 2-Layer Cache ────────────────────────────────
+// ── 5. Search Movies with 2-Layer Cache (10 min TTL) ───────────────────
 export async function searchMovies(rawQuery, page = 1) {
-  const normalizedQuery = (rawQuery || '').trim().toLowerCase();
+  const normalizedQuery = (rawQuery || '').trim().replace(/\s+/g, ' ').toLowerCase();
   if (!normalizedQuery) {
     return { page: 1, totalPages: 0, totalResults: 0, results: [] };
   }
 
-  const cacheKey = `search:${normalizedQuery}:p${page}`;
+  const safePage = Math.max(1, Number(page) || 1);
+  const cacheKey = `search:${normalizedQuery}:p${safePage}`;
+  const ttlSeconds = 600; // 10 minutes
 
   // 1. Check RAM Cache
   const ramCached = ramCache.get(cacheKey);
@@ -139,29 +162,28 @@ export async function searchMovies(rawQuery, page = 1) {
 
   // 2. Request deduplication for MongoDB check + TMDB fetch
   return deduplicateRequest(cacheKey, async () => {
-    // Check MongoDB SearchCache (12-hour TTL)
-    const dbCached = await SearchCache.findOne({ cacheKey });
-    if (dbCached) {
+    const dbCached = await SearchCache.findOne({ cacheKey }).lean();
+    if (dbCached && (!dbCached.expiresAt || new Date(dbCached.expiresAt) > new Date())) {
       const data = {
         page: dbCached.page,
         totalPages: dbCached.totalPages,
         totalResults: dbCached.totalResults,
         results: dbCached.results,
       };
-      ramCache.set(cacheKey, data);
+      ramCache.set(cacheKey, data, ttlSeconds);
       return { ...data, fromCache: 'mongodb' };
     }
 
-    // Fetch from TMDB
     const tmdbData = await tmdbFetch('/search/movie', {
       query: normalizedQuery,
-      page,
+      page: safePage,
       include_adult: false,
       language: 'en-US',
     });
 
     const parsedResults = (tmdbData.results || []).map((item) => ({
       tmdbId: item.id,
+      mediaType: 'movie',
       title: item.title,
       overview: item.overview || '',
       posterPath: item.poster_path || null,
@@ -173,115 +195,376 @@ export async function searchMovies(rawQuery, page = 1) {
     }));
 
     const resultPayload = {
-      page: tmdbData.page || 1,
+      page: tmdbData.page || safePage,
       totalPages: tmdbData.total_pages || 1,
-      totalResults: tmdbData.total_results || 0,
+      totalResults: tmdbData.total_results || parsedResults.length,
       results: parsedResults,
     };
 
-    // Upsert to MongoDB with 12h TTL
     await SearchCache.findOneAndUpdate(
       { cacheKey },
       {
         cacheKey,
+        category: 'movie',
         query: normalizedQuery,
         ...resultPayload,
+        expiresAt: new Date(Date.now() + ttlSeconds * 1000),
         createdAt: new Date(),
       },
       { upsert: true, new: true }
     );
 
-    // Save to RAM cache
-    ramCache.set(cacheKey, resultPayload);
+    ramCache.set(cacheKey, resultPayload, ttlSeconds);
     return { ...resultPayload, fromCache: 'tmdb' };
   });
 }
 
-// ── 5B. Search Content (Movies, Shows, Anime via Multi Search) ────────
+// ── 5B. Search Content (Movies, Shows, Anime via Multi Search - 10m TTL) ──
 export async function searchMulti(rawQuery, page = 1) {
-  const normalizedQuery = (rawQuery || '').trim().toLowerCase();
+  const normalizedQuery = (rawQuery || '').trim().replace(/\s+/g, ' ').toLowerCase();
   if (!normalizedQuery) {
     return { page: 1, totalPages: 0, totalResults: 0, results: [] };
   }
 
-  const cacheKey = `search_multi:${normalizedQuery}:p${page}`;
+  const safePage = Math.max(1, Number(page) || 1);
+  const cacheKey = `search_multi:${normalizedQuery}:p${safePage}`;
+  const ttlSeconds = 600; // 10 minutes
+
   const ramCached = ramCache.get(cacheKey);
   if (ramCached) return { ...ramCached, fromCache: 'ram' };
 
   return deduplicateRequest(cacheKey, async () => {
+    const dbCached = await SearchCache.findOne({ cacheKey }).lean();
+    if (dbCached && (!dbCached.expiresAt || new Date(dbCached.expiresAt) > new Date())) {
+      const data = {
+        page: dbCached.page,
+        totalPages: dbCached.totalPages,
+        totalResults: dbCached.totalResults,
+        results: dbCached.results,
+      };
+      ramCache.set(cacheKey, data, ttlSeconds);
+      return { ...data, fromCache: 'mongodb' };
+    }
+
     const tmdbData = await tmdbFetch('/search/multi', {
       query: normalizedQuery,
-      page,
+      page: safePage,
       include_adult: false,
       language: 'en-US',
     });
 
-    const parsedResults = (tmdbData.results || [])
-      .filter((item) => item.media_type === 'movie' || item.media_type === 'tv')
-      .map((item) => ({
+    const seenKeys = new Set();
+    const parsedResults = [];
+
+    for (const item of tmdbData.results || []) {
+      if (item.media_type !== 'movie' && item.media_type !== 'tv') continue;
+      const dedupeKey = `${item.media_type}:${item.id}`;
+      if (seenKeys.has(dedupeKey)) continue;
+      seenKeys.add(dedupeKey);
+
+      const genreIds = Array.isArray(item.genre_ids) ? item.genre_ids : [];
+      const isAnime = item.original_language === 'ja' && genreIds.includes(16);
+
+      parsedResults.push({
         tmdbId: item.id,
         mediaType: item.media_type,
-        title: item.title || item.name,
+        isAnime,
+        title: item.title || item.name || 'Untitled',
         overview: item.overview || '',
         posterPath: item.poster_path || null,
         backdropPath: item.backdrop_path || null,
         releaseDate: item.release_date || item.first_air_date || '',
         voteAverage: item.vote_average || 0,
         voteCount: item.vote_count || 0,
-        genreIds: item.genre_ids || [],
-      }));
+        genreIds,
+        popularity: item.popularity || 0,
+      });
+    }
 
     const resultPayload = {
-      page: tmdbData.page || 1,
-      totalPages: tmdbData.total_pages || 1,
-      totalResults: parsedResults.length,
+      page: tmdbData.page || safePage,
+      totalPages: Math.min(tmdbData.total_pages || 1, 500),
+      totalResults: tmdbData.total_results || parsedResults.length,
       results: parsedResults,
     };
 
-    ramCache.set(cacheKey, resultPayload);
+    await SearchCache.findOneAndUpdate(
+      { cacheKey },
+      {
+        cacheKey,
+        category: 'content',
+        query: normalizedQuery,
+        ...resultPayload,
+        expiresAt: new Date(Date.now() + ttlSeconds * 1000),
+        createdAt: new Date(),
+      },
+      { upsert: true, new: true }
+    );
+
+    ramCache.set(cacheKey, resultPayload, ttlSeconds);
     return { ...resultPayload, fromCache: 'tmdb' };
   });
 }
 
-// ── 5C. Search People (Cast & Crew via TMDB) ──────────────────────────
+// ── 5C. Search People (Cast & Crew via TMDB - 45 min TTL) ──────────────
 export async function searchPeople(rawQuery, page = 1) {
-  const normalizedQuery = (rawQuery || '').trim().toLowerCase();
+  const normalizedQuery = (rawQuery || '').trim().replace(/\s+/g, ' ').toLowerCase();
   if (!normalizedQuery) {
     return { page: 1, totalPages: 0, totalResults: 0, results: [] };
   }
 
-  const cacheKey = `search_people:${normalizedQuery}:p${page}`;
+  const safePage = Math.max(1, Number(page) || 1);
+  const cacheKey = `search_people:${normalizedQuery}:p${safePage}`;
+  const ttlSeconds = 2700; // 45 minutes
+
   const ramCached = ramCache.get(cacheKey);
   if (ramCached) return { ...ramCached, fromCache: 'ram' };
 
   return deduplicateRequest(cacheKey, async () => {
+    const dbCached = await SearchCache.findOne({ cacheKey }).lean();
+    if (dbCached && (!dbCached.expiresAt || new Date(dbCached.expiresAt) > new Date())) {
+      const data = {
+        page: dbCached.page,
+        totalPages: dbCached.totalPages,
+        totalResults: dbCached.totalResults,
+        results: dbCached.results,
+      };
+      ramCache.set(cacheKey, data, ttlSeconds);
+      return { ...data, fromCache: 'mongodb' };
+    }
+
     const tmdbData = await tmdbFetch('/search/person', {
       query: normalizedQuery,
-      page,
+      page: safePage,
       include_adult: false,
       language: 'en-US',
     });
 
-    const parsedResults = (tmdbData.results || []).map((item) => ({
-      id: item.id,
-      name: item.name,
-      profilePath: item.profile_path || null,
-      knownForDepartment: item.known_for_department || 'Acting',
-      knownFor: (item.known_for || [])
-        .map((k) => k.title || k.name)
-        .filter(Boolean)
-        .join(', '),
-    }));
+    const seenIds = new Set();
+    const parsedResults = [];
+
+    for (const item of tmdbData.results || []) {
+      if (!item.id || seenIds.has(item.id)) continue;
+      seenIds.add(item.id);
+
+      const knownForTitles = (item.known_for || [])
+        .filter((k) => k.id && (k.title || k.name))
+        .slice(0, 3)
+        .map((k) => ({
+          tmdbId: k.id,
+          mediaType: k.media_type === 'tv' ? 'tv' : 'movie',
+          title: k.title || k.name,
+        }));
+
+      parsedResults.push({
+        id: item.id,
+        tmdbId: item.id,
+        name: item.name || 'Unknown',
+        profilePath: item.profile_path || null,
+        knownForDepartment: item.known_for_department || 'Acting',
+        knownFor: knownForTitles.map((k) => k.title).join(', '),
+        knownForTitles,
+        popularity: item.popularity || 0,
+      });
+    }
 
     const resultPayload = {
-      page: tmdbData.page || 1,
-      totalPages: tmdbData.total_pages || 1,
-      totalResults: tmdbData.total_results || 0,
+      page: tmdbData.page || safePage,
+      totalPages: Math.min(tmdbData.total_pages || 1, 500),
+      totalResults: tmdbData.total_results || parsedResults.length,
       results: parsedResults,
     };
 
-    ramCache.set(cacheKey, resultPayload);
+    await SearchCache.findOneAndUpdate(
+      { cacheKey },
+      {
+        cacheKey,
+        category: 'people',
+        query: normalizedQuery,
+        ...resultPayload,
+        expiresAt: new Date(Date.now() + ttlSeconds * 1000),
+        createdAt: new Date(),
+      },
+      { upsert: true, new: true }
+    );
+
+    ramCache.set(cacheKey, resultPayload, ttlSeconds);
     return { ...resultPayload, fromCache: 'tmdb' };
+  });
+}
+
+// ── 5D. Get Full Person Details & Combined Filmography (2-Layer Cache) ─
+export async function getPersonDetails(personId) {
+  const numericId = Number(personId);
+  if (!numericId || isNaN(numericId) || numericId <= 0) {
+    const err = new Error('Valid numeric personId is required');
+    err.status = 400;
+    throw err;
+  }
+
+  const cacheKey = `person:${numericId}`;
+  const ttlSeconds = 3600; // 1 hour RAM cache
+
+  // 1. Check RAM cache
+  const ramCached = ramCache.get(cacheKey);
+  if (ramCached) {
+    return { ...ramCached, fromCache: 'ram' };
+  }
+
+  // 2. Request deduplication + MongoDB 14-day cache + TMDB combined fetch
+  return deduplicateRequest(cacheKey, async () => {
+    const dbPerson = await Person.findOne({ tmdbId: numericId }).lean();
+    if (dbPerson) {
+      ramCache.set(cacheKey, dbPerson, ttlSeconds);
+      return { ...dbPerson, fromCache: 'mongodb' };
+    }
+
+    // Single TMDB request with combined_credits & external_ids
+    const data = await tmdbFetch(`/person/${numericId}`, {
+      append_to_response: 'combined_credits,external_ids',
+      language: 'en-US',
+    });
+
+    const rawCast = data.combined_credits?.cast || [];
+    const rawCrew = data.combined_credits?.crew || [];
+
+    // Deduplicate cast by (tmdbId, mediaType) merging characters if repeated
+    const castMap = new Map();
+    for (const c of rawCast) {
+      if (!c.id || (c.media_type !== 'movie' && c.media_type !== 'tv')) continue;
+      const key = `${c.media_type}:${c.id}`;
+      const existing = castMap.get(key);
+      const title = c.title || c.name || 'Untitled';
+      const releaseDate = c.release_date || c.first_air_date || '';
+      if (existing) {
+        if (c.character && !existing.character.includes(c.character)) {
+          existing.character = existing.character ? `${existing.character} / ${c.character}` : c.character;
+        }
+        if (c.episode_count) existing.episodeCount = Math.max(existing.episodeCount || 0, c.episode_count);
+      } else {
+        castMap.set(key, {
+          tmdbId: c.id,
+          mediaType: c.media_type,
+          title,
+          posterPath: c.poster_path || null,
+          releaseDate,
+          voteAverage: c.vote_average || 0,
+          voteCount: c.vote_count || 0,
+          popularity: c.popularity || 0,
+          character: c.character || '',
+          job: 'Actor',
+          department: 'Acting',
+          episodeCount: c.episode_count || 0,
+        });
+      }
+    }
+
+    // Deduplicate crew by (tmdbId, mediaType, department) merging multiple jobs in the same work
+    const crewMap = new Map();
+    for (const c of rawCrew) {
+      if (!c.id || (c.media_type !== 'movie' && c.media_type !== 'tv')) continue;
+      const dept = c.department || 'Crew';
+      const key = `${c.media_type}:${c.id}:${dept}`;
+      const existing = crewMap.get(key);
+      const title = c.title || c.name || 'Untitled';
+      const releaseDate = c.release_date || c.first_air_date || '';
+      const job = c.job || dept;
+
+      if (existing) {
+        if (job && !existing.job.includes(job)) {
+          existing.job = existing.job ? `${existing.job}, ${job}` : job;
+        }
+      } else {
+        crewMap.set(key, {
+          tmdbId: c.id,
+          mediaType: c.media_type,
+          title,
+          posterPath: c.poster_path || null,
+          releaseDate,
+          voteAverage: c.vote_average || 0,
+          voteCount: c.vote_count || 0,
+          popularity: c.popularity || 0,
+          character: '',
+          job,
+          department: dept,
+          episodeCount: c.episode_count || 0,
+        });
+      }
+    }
+
+    const sortByDateDesc = (a, b) => {
+      if (!a.releaseDate && !b.releaseDate) return (b.popularity || 0) - (a.popularity || 0);
+      if (!a.releaseDate) return 1;
+      if (!b.releaseDate) return -1;
+      return b.releaseDate.localeCompare(a.releaseDate);
+    };
+
+    const castCredits = Array.from(castMap.values()).sort(sortByDateDesc);
+    const crewCredits = Array.from(crewMap.values()).sort(sortByDateDesc);
+
+    // Compute Known For highlights (top prominent distinct titles prioritizing person's knownForDepartment)
+    const primaryPool =
+      data.known_for_department && data.known_for_department !== 'Acting'
+        ? [...crewCredits.filter((c) => c.department === data.known_for_department), ...crewCredits, ...castCredits]
+        : [...castCredits, ...crewCredits];
+
+    const knownForMap = new Map();
+    for (const item of primaryPool) {
+      const k = `${item.mediaType}:${item.tmdbId}`;
+      if (!knownForMap.has(k)) {
+        knownForMap.set(k, item);
+      }
+    }
+
+    const knownFor = Array.from(knownForMap.values())
+      .filter((item) => item.posterPath || item.voteCount > 0)
+      .sort((a, b) => {
+        const scoreA = (a.voteCount || 0) * 0.5 + (a.popularity || 0) * 15 + (a.posterPath ? 100 : 0);
+        const scoreB = (b.voteCount || 0) * 0.5 + (b.popularity || 0) * 15 + (b.posterPath ? 100 : 0);
+        return scoreB - scoreA;
+      })
+      .slice(0, 12);
+
+    const extIds = data.external_ids || {};
+
+    const personDoc = {
+      tmdbId: data.id,
+      name: data.name || 'Unknown',
+      biography: (data.biography || '').trim(),
+      birthday: data.birthday || null,
+      deathday: data.deathday || null,
+      placeOfBirth: data.place_of_birth || null,
+      knownForDepartment: data.known_for_department || 'Acting',
+      alsoKnownAs: Array.isArray(data.also_known_as) ? data.also_known_as.slice(0, 10) : [],
+      gender: typeof data.gender === 'number' ? data.gender : 0,
+      profilePath: data.profile_path || null,
+      popularity: data.popularity || 0,
+      homepage: data.homepage || null,
+      imdbId: data.imdb_id || extIds.imdb_id || null,
+      externalIds: {
+        imdbId: extIds.imdb_id || data.imdb_id || null,
+        instagramId: extIds.instagram_id || null,
+        twitterId: extIds.twitter_id || null,
+        facebookId: extIds.facebook_id || null,
+        wikidataId: extIds.wikidata_id || null,
+      },
+      knownFor,
+      credits: {
+        cast: castCredits,
+        crew: crewCredits,
+      },
+      cachedAt: new Date(),
+    };
+
+    const saved = await Person.findOneAndUpdate(
+      { tmdbId: numericId },
+      personDoc,
+      { upsert: true, new: true }
+    );
+
+    const result = saved.toObject();
+    ramCache.set(cacheKey, result, ttlSeconds);
+    return { ...result, fromCache: 'tmdb' };
   });
 }
 
@@ -360,8 +643,9 @@ export async function getMovieDetails(tmdbId, mediaType = 'movie') {
 
     // Parse Director & Crew with strict role prioritization
     const rawCrew = data.credits?.crew || [];
-    const dirCrew = rawCrew.find((c) => c.job === 'Director') || (data.created_by && data.created_by[0] ? { name: data.created_by[0].name, profile_path: data.created_by[0].profile_path } : null);
+    const dirCrew = rawCrew.find((c) => c.job === 'Director') || (data.created_by && data.created_by[0] ? { id: data.created_by[0].id, name: data.created_by[0].name, profile_path: data.created_by[0].profile_path } : null);
     const director = {
+      id: dirCrew?.id || null,
       name: dirCrew?.name || 'Various',
       profilePath: dirCrew?.profile_path || null,
     };
@@ -612,6 +896,8 @@ export async function getMovieDetails(tmdbId, mediaType = 'movie') {
       crew,
       country,
       language,
+      originalLanguage: data.original_language || '',
+      status: data.status || '',
       ageRating,
       tags,
       productionCompanies,
@@ -644,16 +930,64 @@ export async function getMovieDetails(tmdbId, mediaType = 'movie') {
 }
 
 // ── 7. OTT Weekly Rotation with Deduplication & Anti-Repeat History ──
+const WEEKLY_RAM_TTL_SECONDS = 21600; // 6 hours (aligned with talkCache)
+
 const OTT_PROVIDERS = [
-  { id: 8, name: 'Netflix', sectionTitle: "Don't Miss These on Netflix" },
-  { id: 119, name: 'Amazon Prime Video', sectionTitle: 'Worth Watching on Prime' },
-  { id: 122, name: 'JioHotstar', sectionTitle: "Don't Miss These on JioHotstar" },
-  { id: 237, name: 'Sony LIV', sectionTitle: "Don't Miss These on Sony LIV" },
+  { id: 8, name: 'Netflix', sectionTitle: "Don't Miss These on Netflix", mediaType: 'movie' },
+  { id: 122, name: 'JioHotstar', sectionTitle: "Don't Miss These on JioHotstar", mediaType: 'movie' },
+  { id: 119, name: 'Amazon Prime Video', sectionTitle: 'Worth Watching on Prime', mediaType: 'movie' },
+  { id: 283, name: 'Crunchyroll', sectionTitle: 'Worth Watching on Crunchyroll', mediaType: 'tv' },
+  { id: 237, name: 'Sony LIV', sectionTitle: "Don't Miss These on Sony LIV", mediaType: 'movie' },
 ];
+
+export function invalidateWeeklySpotlightRamCache() {
+  const weekKey = getISOWeekKey();
+  ramCache.del(`ott:weekly:v2:${weekKey}`);
+  ramCache.del(`editors_pick:${weekKey}`);
+}
+
+export async function preWarmWeeklySpotlights() {
+  try {
+    const weekKey = getISOWeekKey();
+    const providerIds = OTT_PROVIDERS.map((p) => p.id);
+    const docs = await OttWeeklySpotlight.find({
+      weekKey,
+      providerId: { $in: [0, ...providerIds] },
+    }).lean();
+
+    if (!docs || docs.length === 0) return;
+
+    const editorsDoc = docs.find((d) => d.providerId === 0);
+    if (editorsDoc && Array.isArray(editorsDoc.titles) && editorsDoc.titles.length > 0) {
+      ramCache.set(`editors_pick:${weekKey}`, editorsDoc.titles, WEEKLY_RAM_TTL_SECONDS);
+    }
+
+    const ottDocs = docs.filter((d) => d.providerId !== 0);
+    if (ottDocs.length === OTT_PROVIDERS.length) {
+      const platforms = OTT_PROVIDERS.map((providerDef) => {
+        const item = ottDocs.find((s) => s.providerId === providerDef.id);
+        return {
+          providerId: providerDef.id,
+          providerName: providerDef.name,
+          sectionTitle: providerDef.sectionTitle,
+          titles: item?.titles || [],
+        };
+      });
+      ramCache.set(`ott:weekly:v2:${weekKey}`, platforms, WEEKLY_RAM_TTL_SECONDS);
+    }
+    console.log(`[WEEKLY SPOTLIGHTS] Boot Pre-Warm: Loaded ${docs.length} spotlight docs into RAM (6h TTL).`);
+  } catch (err) {
+    console.warn('[WEEKLY SPOTLIGHTS] Boot pre-warm error:', err.message);
+  }
+}
 
 export async function getOttWeeklySpotlights(forceRefresh = false) {
   const weekKey = getISOWeekKey();
-  const ramKey = `ott:weekly:${weekKey}`;
+  const ramKey = `ott:weekly:v2:${weekKey}`;
+
+  if (forceRefresh) {
+    ramCache.del(ramKey);
+  }
 
   // 1. Check RAM Cache
   if (!forceRefresh) {
@@ -664,144 +998,295 @@ export async function getOttWeeklySpotlights(forceRefresh = false) {
   }
 
   // 2. Request deduplication
-  return deduplicateRequest(`ott:generate:${weekKey}`, async () => {
+  return deduplicateRequest(`ott:generate:v2:${weekKey}`, async () => {
     // Check MongoDB OttWeeklySpotlight (14-day TTL)
     if (!forceRefresh) {
-      const existingSpotlights = await OttWeeklySpotlight.find({ weekKey });
+      const providerIds = OTT_PROVIDERS.map((p) => p.id);
+      const existingSpotlights = await OttWeeklySpotlight.find({
+        weekKey,
+        providerId: { $in: providerIds },
+      });
       if (existingSpotlights && existingSpotlights.length === OTT_PROVIDERS.length) {
-        const platforms = existingSpotlights.map((item) => {
-          const providerDef = OTT_PROVIDERS.find((p) => p.id === item.providerId);
+        const platforms = OTT_PROVIDERS.map((providerDef) => {
+          const item = existingSpotlights.find((s) => s.providerId === providerDef.id);
           return {
-            providerId: item.providerId,
-            providerName: item.providerName,
-            sectionTitle: providerDef ? providerDef.sectionTitle : item.providerName,
-            titles: item.titles,
+            providerId: providerDef.id,
+            providerName: providerDef.name,
+            sectionTitle: providerDef.sectionTitle,
+            titles: item?.titles || [],
           };
         });
-        ramCache.set(ramKey, platforms);
+        ramCache.set(ramKey, platforms, WEEKLY_RAM_TTL_SECONDS);
         return { weekKey, platforms, fromCache: 'mongodb' };
       }
     }
 
-    // Generate new weekly picks across all 4 platforms
+    // Generate new weekly picks concurrently across all 5 platforms
+    const providerSettled = await Promise.allSettled(
+      OTT_PROVIDERS.map(async (provider) => {
+        const mType = provider.mediaType || 'movie';
+        const endpoint = mType === 'tv' ? '/discover/tv' : '/discover/movie';
+
+        // Load previously featured IDs strictly scoped to this provider
+        const historyDocs = await OttFeaturedHistory.find({ providerId: provider.id })
+          .select('tmdbId')
+          .lean();
+        let historySet = new Set(historyDocs.map((doc) => doc.tmdbId));
+
+        const candidates = [];
+        const seenCandidateIds = new Set();
+        const maxPagesToScan = 8;
+
+        const scanRegion = async (region, respectHistory = true) => {
+          let localPage = 1;
+          while (candidates.length < 12 && localPage <= maxPagesToScan) {
+            const params = {
+              with_watch_providers: provider.id,
+              watch_region: region,
+              sort_by: 'popularity.desc',
+              'vote_count.gte': provider.id === 283 ? 25 : 40,
+              page: localPage,
+            };
+            if (provider.id === 283) {
+              params.with_genres = '16';
+            }
+
+            const discoverData = await tmdbFetch(endpoint, params);
+            const items = discoverData.results || [];
+            if (items.length === 0) break;
+
+            for (const item of items) {
+              if (candidates.length >= 12) break;
+              const tmdbId = item.id;
+              const seenBefore = respectHistory && historySet.has(tmdbId);
+              if (!seenBefore && !seenCandidateIds.has(tmdbId)) {
+                seenCandidateIds.add(tmdbId);
+                candidates.push({
+                  tmdbId,
+                  title: item.title || item.name || 'Untitled',
+                  overview: item.overview || '',
+                  posterPath: item.poster_path || null,
+                  backdropPath: item.backdrop_path || null,
+                  releaseDate: item.release_date || item.first_air_date || '',
+                  voteAverage: item.vote_average || 0,
+                  mediaType: mType,
+                  originalLanguage: item.original_language || 'en',
+                });
+              }
+            }
+            localPage++;
+          }
+        };
+
+        await scanRegion('IN', true);
+
+        // Crunchyroll (or niche catalogs) fallback to US region if IN has < 4 candidates
+        if (candidates.length < 4 && provider.id === 283) {
+          await scanRegion('US', true);
+        }
+
+        // If an OTT ran out of unseen titles (< 4 collected), reset history and start fresh
+        if (candidates.length < 4) {
+          console.log(`[OTT ROTATION] Provider ${provider.name} ran out of unseen titles. Resetting history log.`);
+          await OttFeaturedHistory.deleteMany({ providerId: provider.id });
+          historySet = new Set();
+
+          await scanRegion('IN', false);
+          if (candidates.length < 4 && provider.id === 283) {
+            await scanRegion('US', false);
+          }
+        }
+
+        return { provider, mType, candidates };
+      })
+    );
+
+    // Deduplicate final 4 picks per provider across the week and persist
     const currentWeekSelectedIds = new Set();
     const generatedPlatforms = [];
+    const dbWrites = [];
 
-    for (const provider of OTT_PROVIDERS) {
-      // Load all previously featured IDs for this provider into a Set
-      const historyDocs = await OttFeaturedHistory.find({ providerId: provider.id }).select('tmdbId');
-      let historySet = new Set(historyDocs.map((doc) => doc.tmdbId));
+    for (let idx = 0; idx < OTT_PROVIDERS.length; idx++) {
+      const providerDef = OTT_PROVIDERS[idx];
+      const settled = providerSettled[idx];
+      const candidates = settled.status === 'fulfilled' ? settled.value.candidates : [];
+      const mType = providerDef.mediaType || 'movie';
 
-      let picks = [];
-      let page = 1;
-      let maxPagesToScan = 8;
-
-      while (picks.length < 4 && page <= maxPagesToScan) {
-        const discoverData = await tmdbFetch('/discover/movie', {
-          with_watch_providers: provider.id,
-          watch_region: 'IN',
-          sort_by: 'popularity.desc',
-          'vote_count.gte': 50,
-          page,
-        });
-
-        const items = discoverData.results || [];
-        if (items.length === 0) break;
-
-        for (const item of items) {
-          if (picks.length >= 4) break;
-
-          const tmdbId = item.id;
-          // Must not be in historical picks for this provider AND not picked in another OTT this week
-          if (!historySet.has(tmdbId) && !currentWeekSelectedIds.has(tmdbId)) {
-            picks.push({
-              tmdbId,
-              title: item.title,
-              overview: item.overview || '',
-              posterPath: item.poster_path || null,
-              backdropPath: item.backdrop_path || null,
-              releaseDate: item.release_date || '',
-              voteAverage: item.vote_average || 0,
-              mediaType: 'movie',
-            });
-            currentWeekSelectedIds.add(tmdbId);
-          }
-        }
-
-        page++;
-      }
-
-      // If an OTT ran out of unseen titles (< 4 collected), reset history and start fresh
-      if (picks.length < 4) {
-        console.log(`[OTT ROTATION] Provider ${provider.name} ran out of unseen titles. Resetting history log.`);
-        await OttFeaturedHistory.deleteMany({ providerId: provider.id });
-        historySet = new Set(); // Cleared
-
-        page = 1;
-        while (picks.length < 4 && page <= 5) {
-          const freshData = await tmdbFetch('/discover/movie', {
-            with_watch_providers: provider.id,
-            watch_region: 'IN',
-            sort_by: 'popularity.desc',
-            page,
-          });
-
-          const items = freshData.results || [];
-          if (items.length === 0) break;
-
-          for (const item of items) {
-            if (picks.length >= 4) break;
-            const tmdbId = item.id;
-            if (!currentWeekSelectedIds.has(tmdbId)) {
-              picks.push({
-                tmdbId,
-                title: item.title,
-                overview: item.overview || '',
-                posterPath: item.poster_path || null,
-                backdropPath: item.backdrop_path || null,
-                releaseDate: item.release_date || '',
-                voteAverage: item.vote_average || 0,
-                mediaType: 'movie',
-              });
-              currentWeekSelectedIds.add(tmdbId);
-            }
-          }
-          page++;
+      const picks = [];
+      for (const item of candidates) {
+        if (picks.length >= 4) break;
+        const globalKey = `${mType}:${item.tmdbId}`;
+        if (!currentWeekSelectedIds.has(globalKey)) {
+          currentWeekSelectedIds.add(globalKey);
+          picks.push(item);
         }
       }
 
-      // Save weekly spotlight into MongoDB
-      await OttWeeklySpotlight.findOneAndUpdate(
-        { weekKey, providerId: provider.id },
-        {
-          weekKey,
-          providerId: provider.id,
-          providerName: provider.name,
-          titles: picks,
-          createdAt: new Date(),
-        },
-        { upsert: true, new: true }
+      dbWrites.push(
+        OttWeeklySpotlight.findOneAndUpdate(
+          { weekKey, providerId: providerDef.id },
+          {
+            weekKey,
+            providerId: providerDef.id,
+            providerName: providerDef.name,
+            titles: picks,
+            createdAt: new Date(),
+          },
+          { upsert: true, new: true }
+        )
       );
 
-      // Record picks in permanent OttFeaturedHistory
       for (const pick of picks) {
-        await OttFeaturedHistory.updateOne(
-          { providerId: provider.id, tmdbId: pick.tmdbId },
-          { providerId: provider.id, tmdbId: pick.tmdbId, mediaType: 'movie', featuredAt: new Date() },
-          { upsert: true }
+        dbWrites.push(
+          OttFeaturedHistory.updateOne(
+            { providerId: providerDef.id, tmdbId: pick.tmdbId },
+            { providerId: providerDef.id, tmdbId: pick.tmdbId, mediaType: mType, featuredAt: new Date() },
+            { upsert: true }
+          )
         );
       }
 
       generatedPlatforms.push({
-        providerId: provider.id,
-        providerName: provider.name,
-        sectionTitle: provider.sectionTitle,
+        providerId: providerDef.id,
+        providerName: providerDef.name,
+        sectionTitle: providerDef.sectionTitle,
         titles: picks,
       });
     }
 
-    ramCache.set(ramKey, generatedPlatforms);
+    await Promise.allSettled(dbWrites);
+
+    ramCache.set(ramKey, generatedPlatforms, WEEKLY_RAM_TTL_SECONDS);
     return { weekKey, platforms: generatedPlatforms, fromCache: 'tmdb_generated' };
+  });
+}
+
+// ── 8. Editor's Pick Of The Week (Live Curated Weekly Rotation) ───────
+const EDITORS_PICK_PROVIDER_ID = 0;
+
+export async function getEditorsPickOfTheWeek(forceRefresh = false) {
+  const weekKey = getISOWeekKey();
+  const ramKey = `editors_pick:${weekKey}`;
+
+  if (forceRefresh) {
+    ramCache.del(ramKey);
+  }
+
+  if (!forceRefresh) {
+    const cached = ramCache.get(ramKey);
+    if (cached) return { weekKey, titles: cached, fromCache: 'ram' };
+  }
+
+  return deduplicateRequest(`editors_pick:gen:${weekKey}`, async () => {
+    if (!forceRefresh) {
+      const existing = await OttWeeklySpotlight.findOne({
+        weekKey,
+        providerId: EDITORS_PICK_PROVIDER_ID,
+      });
+      if (existing && Array.isArray(existing.titles) && existing.titles.length >= 4) {
+        ramCache.set(ramKey, existing.titles, WEEKLY_RAM_TTL_SECONDS);
+        return { weekKey, titles: existing.titles, fromCache: 'mongodb' };
+      }
+    }
+
+    const historyDocs = await OttFeaturedHistory.find({
+      providerId: EDITORS_PICK_PROVIDER_ID,
+    }).select('tmdbId');
+    let historySet = new Set(historyDocs.map((d) => d.tmdbId));
+
+    const recentDateMin = new Date(Date.now() - 1000 * 60 * 60 * 24 * 365 * 4)
+      .toISOString()
+      .split('T')[0];
+
+    const [movieRes, tvRes] = await Promise.allSettled([
+      tmdbFetch('/discover/movie', {
+        sort_by: 'popularity.desc',
+        'vote_average.gte': 7.4,
+        'vote_count.gte': 350,
+        'primary_release_date.gte': recentDateMin,
+        include_adult: false,
+        page: 1,
+      }),
+      tmdbFetch('/discover/tv', {
+        sort_by: 'popularity.desc',
+        'vote_average.gte': 7.7,
+        'vote_count.gte': 200,
+        'first_air_date.gte': recentDateMin,
+        include_adult: false,
+        page: 1,
+      }),
+    ]);
+
+    const rawMovies = movieRes.status === 'fulfilled' ? movieRes.value.results || [] : [];
+    const rawShows = tvRes.status === 'fulfilled' ? tvRes.value.results || [] : [];
+
+    const mapPick = (it, mediaType) => ({
+      tmdbId: it.id,
+      title: it.title || it.name || 'Untitled',
+      overview: it.overview || '',
+      posterPath: it.poster_path || null,
+      backdropPath: it.backdrop_path || null,
+      releaseDate: it.release_date || it.first_air_date || '',
+      voteAverage: it.vote_average || 0,
+      mediaType,
+      originalLanguage: it.original_language || 'en',
+    });
+
+    const selected = [];
+    const seenIds = new Set();
+
+    const tryTake = (list, mediaType, maxToTake, respectHistory) => {
+      let count = 0;
+      for (const item of list) {
+        if (count >= maxToTake || selected.length >= 4) break;
+        if (seenIds.has(`${mediaType}:${item.id}`)) continue;
+        if (respectHistory && historySet.has(item.id)) continue;
+        selected.push(mapPick(item, mediaType));
+        seenIds.add(`${mediaType}:${item.id}`);
+        count++;
+      }
+    };
+
+    // Aim for 3 acclaimed movies + 1 acclaimed series
+    tryTake(rawMovies, 'movie', 3, true);
+    tryTake(rawShows, 'tv', 1, true);
+    tryTake(rawMovies, 'movie', 4 - selected.length, true);
+    tryTake(rawShows, 'tv', 4 - selected.length, true);
+
+    if (selected.length < 4) {
+      await OttFeaturedHistory.deleteMany({ providerId: EDITORS_PICK_PROVIDER_ID });
+      historySet = new Set();
+      tryTake(rawMovies, 'movie', 4 - selected.length, false);
+      tryTake(rawShows, 'tv', 4 - selected.length, false);
+    }
+
+    await OttWeeklySpotlight.findOneAndUpdate(
+      { weekKey, providerId: EDITORS_PICK_PROVIDER_ID },
+      {
+        weekKey,
+        providerId: EDITORS_PICK_PROVIDER_ID,
+        providerName: "Editor's Pick",
+        titles: selected,
+        createdAt: new Date(),
+      },
+      { upsert: true, new: true }
+    );
+
+    for (const pick of selected) {
+      await OttFeaturedHistory.updateOne(
+        { providerId: EDITORS_PICK_PROVIDER_ID, tmdbId: pick.tmdbId },
+        {
+          providerId: EDITORS_PICK_PROVIDER_ID,
+          tmdbId: pick.tmdbId,
+          mediaType: pick.mediaType,
+          featuredAt: new Date(),
+        },
+        { upsert: true }
+      );
+    }
+
+    ramCache.set(ramKey, selected, WEEKLY_RAM_TTL_SECONDS);
+    return { weekKey, titles: selected, fromCache: 'tmdb_generated' };
   });
 }
 

@@ -1,5 +1,5 @@
 import NodeCache from 'node-cache';
-import { tmdbFetch } from './tmdbService.js';
+import { tmdbFetch, preWarmWeeklySpotlights } from './tmdbService.js';
 import {
   TalkCandidate,
   PopularitySnapshot,
@@ -995,6 +995,8 @@ export async function getTalkOfTheTownExplain() {
 // ── 8. Safe Boot Guard: Avoid Redundant Runs on Server Restart ──────────
 export async function runSafeBootTalkOfTheTown() {
   try {
+    await preWarmWeeklySpotlights();
+
     const latestResult = await TalkOfTownResult.findOne().sort({ computedAt: -1 }).lean();
 
     // If ANY result exists in DB, populate cache and skip ingestion on boot

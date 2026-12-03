@@ -61,5 +61,8 @@ const CollectionSchema = new mongoose.Schema(
 );
 
 CollectionSchema.index({ visibility: 1, 'items.tmdbId': 1 });
+CollectionSchema.index({ visibility: 1, title: 1, likesCount: -1 });
+CollectionSchema.index({ owner: 1, visibility: 1, createdAt: -1 });
+CollectionSchema.index({ visibility: 1, 'items.tmdbId': 1, 'items.mediaType': 1, likesCount: -1 });
 
 export const Collection = mongoose.model('Collection', CollectionSchema);

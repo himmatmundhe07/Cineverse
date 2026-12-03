@@ -23,5 +23,8 @@ const InterestSchema = new mongoose.Schema(
 );
 
 InterestSchema.index({ user: 1, tmdbId: 1, mediaType: 1 }, { unique: true });
+InterestSchema.index({ tmdbId: 1, mediaType: 1, createdAt: -1 });
+InterestSchema.index({ createdAt: -1 });
+InterestSchema.index({ user: 1, createdAt: -1 });
 
 export const Interest = mongoose.model('Interest', InterestSchema);

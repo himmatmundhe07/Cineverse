@@ -9,6 +9,7 @@ import { WatchHistory } from '../models/WatchHistory.js';
 import { Interest } from '../models/Interest.js';
 import { Contribution } from '../models/Contribution.js';
 import { sendOtpEmail, sendPasswordResetEmail, sendWelcomeEmail } from '../services/emailService.js';
+import { invalidateAuthUserCache } from '../middleware/authMiddleware.js';
 
 // Constant dummy hash to prevent timing attacks / user enumeration on failed logins
 const DUMMY_HASH = '$2a$10$e8w.i57.hK1fE9eC2e6Luey2e9Lq5n6R9e7u1y4e3q2w1r0t9y8u';
@@ -414,10 +415,9 @@ export const getUserProfile = async (req, res) => {
 // ── 7. Logout & Emergency Session Revocation (Private) ─────────
 export const logoutUser = async (req, res) => {
   try {
-    const user = req.user;
     // Incrementing tokenVersion invalidates all active JWTs for this user across all devices
-    user.tokenVersion = (user.tokenVersion || 0) + 1;
-    await user.save();
+    await User.findByIdAndUpdate(req.user._id, { $inc: { tokenVersion: 1 } });
+    invalidateAuthUserCache(req.user._id);
 
     return res.json({ message: 'Logged out successfully. All active sessions revoked.' });
   } catch (error) {
@@ -529,6 +529,7 @@ export const resetPassword = async (req, res) => {
     user.resetPasswordAttempts = 0;
     user.tokenVersion = (user.tokenVersion || 0) + 1; // revokes active JWTs
     await user.save();
+    invalidateAuthUserCache(user._id);
 
     return res.json({
       message: 'Password has been reset successfully! You can now log in with your new password.',
@@ -547,7 +548,7 @@ export const updateUserProfile = async (req, res) => {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
 
-    const { fullName, bio, picture, age, phone } = req.body;
+    const { fullName, bio, picture, age, phone, favoriteGenres } = req.body;
 
     if (fullName && typeof fullName === 'string' && fullName.trim()) {
       user.fullName = fullName.trim();
@@ -555,10 +556,14 @@ export const updateUserProfile = async (req, res) => {
     if (typeof bio === 'string') {
       user.bio = bio.trim();
     }
-    if (typeof picture === 'string' && picture.trim()) {
+    if (picture === null || picture === '') {
+      user.picture = '';
+    } else if (typeof picture === 'string' && picture.trim()) {
       user.picture = picture.trim();
     }
-    if (age !== undefined) {
+    if (age === null || age === '') {
+      user.age = undefined;
+    } else if (age !== undefined) {
       const numAge = Number(age);
       if (!isNaN(numAge) && numAge >= 6 && numAge <= 120) {
         user.age = numAge;
@@ -567,8 +572,15 @@ export const updateUserProfile = async (req, res) => {
     if (phone !== undefined && typeof phone === 'string') {
       user.phone = phone.trim();
     }
+    if (Array.isArray(favoriteGenres)) {
+      user.favoriteGenres = favoriteGenres
+        .filter((g) => typeof g === 'string' && g.trim())
+        .map((g) => g.trim())
+        .slice(0, 10);
+    }
 
     const updatedUser = await user.save();
+    invalidateAuthUserCache(req.user._id);
 
     return res.json({
       success: true,
@@ -582,6 +594,7 @@ export const updateUserProfile = async (req, res) => {
         picture: updatedUser.picture,
         age: updatedUser.age,
         phone: updatedUser.phone,
+        favoriteGenres: updatedUser.favoriteGenres || [],
         createdAt: updatedUser.createdAt,
       },
     });
@@ -633,6 +646,7 @@ export const changeUsername = async (req, res) => {
 
     user.username = cleanUsername;
     await user.save();
+    invalidateAuthUserCache(req.user._id);
 
     return res.json({
       success: true,
@@ -665,6 +679,7 @@ export const deleteAccount = async (req, res) => {
       ),
       User.findByIdAndDelete(userId),
     ]);
+    invalidateAuthUserCache(userId);
 
     return res.json({
       success: true,
@@ -679,12 +694,17 @@ export const deleteAccount = async (req, res) => {
 // ── 13. Get Profile Stats (Genuine Database Calculation) ───────
 export const getProfileStats = async (req, res) => {
   try {
-    const targetId = req.params.userId || req.user._id;
+    const targetId = req.params.userId || req.user?._id;
+    if (!targetId) {
+      return res.status(401).json({ success: false, message: 'Authentication required' });
+    }
 
     const user = await User.findById(targetId).select('-password -otp');
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
+
+    const isSelf = req.user && req.user._id.toString() === user._id.toString();
 
     const [reviewsCount, publicCollectionsCount] = await Promise.all([
       Review.countDocuments({ user: targetId }),
@@ -701,9 +721,10 @@ export const getProfileStats = async (req, res) => {
         _id: user._id,
         fullName: user.fullName,
         username: user.username,
-        email: user.email,
+        ...(isSelf ? { email: user.email, age: user.age, phone: user.phone } : {}),
         picture: user.picture,
         bio: user.bio,
+        favoriteGenres: user.favoriteGenres || [],
         createdAt: user.createdAt,
         followersCount: user.followers?.length || 0,
         followingCount: user.following?.length || 0,
@@ -718,40 +739,40 @@ export const getProfileStats = async (req, res) => {
   }
 };
 
-// ── 14. Get Followers List (Private) ───────────────────────────
-export const getUserFollowers = async (req, res) => {
+async function getPaginatedFollowList(req, res, field) {
   try {
     const targetId = req.params.userId || req.user._id;
-    const user = await User.findById(targetId).populate('followers', 'fullName username picture bio');
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(Math.max(1, parseInt(req.query.limit, 10) || 50), 100);
+    const skip = (page - 1) * limit;
+
+    const user = await User.findById(targetId)
+      .select({ [field]: { $slice: [skip, limit] }, password: 0, otp: 0 })
+      .populate(field, 'fullName username picture bio')
+      .lean();
+
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
 
     return res.json({
       success: true,
-      followers: user.followers || [],
+      [field]: user[field] || [],
+      page,
+      limit,
     });
   } catch (error) {
-    console.error('[GET FOLLOWERS ERROR]', error);
-    return res.status(500).json({ success: false, message: 'Server error fetching followers' });
+    console.error(`[GET ${field.toUpperCase()} ERROR]`, error);
+    return res.status(500).json({ success: false, message: `Server error fetching ${field}` });
   }
+}
+
+// ── 14. Get Followers List (Private) ───────────────────────────
+export const getUserFollowers = async (req, res) => {
+  return getPaginatedFollowList(req, res, 'followers');
 };
 
 // ── 15. Get Following List (Private) ───────────────────────────
 export const getUserFollowing = async (req, res) => {
-  try {
-    const targetId = req.params.userId || req.user._id;
-    const user = await User.findById(targetId).populate('following', 'fullName username picture bio');
-    if (!user) {
-      return res.status(404).json({ success: false, message: 'User not found' });
-    }
-
-    return res.json({
-      success: true,
-      following: user.following || [],
-    });
-  } catch (error) {
-    console.error('[GET FOLLOWING ERROR]', error);
-    return res.status(500).json({ success: false, message: 'Server error fetching following' });
-  }
+  return getPaginatedFollowList(req, res, 'following');
 };

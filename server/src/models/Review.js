@@ -104,6 +104,10 @@ const ReviewSchema = new mongoose.Schema(
 // Compound unique index ensuring one review per user per movie or per TV season
 ReviewSchema.index({ user: 1, tmdbId: 1, mediaType: 1, seasonNumber: 1 }, { unique: true });
 ReviewSchema.index({ tmdbId: 1, mediaType: 1, seasonNumber: 1 });
+ReviewSchema.index({ createdAt: -1 });
+ReviewSchema.index({ user: 1, createdAt: -1 });
+ReviewSchema.index({ tmdbId: 1, mediaType: 1, seasonNumber: 1, createdAt: -1 });
+ReviewSchema.index({ mediaType: 1, createdAt: -1 });
 
 export const Comment = mongoose.model('Comment', CommentSchema);
 export const Review = mongoose.model('Review', ReviewSchema);

@@ -31,144 +31,74 @@ export async function getScheduleForDate(dateStr, contentType = 'all', subFilter
 
   const items = [];
 
-  // 1. Fetch Movies if contentType is 'all' or 'movies'
-  if (contentType === 'all' || contentType === 'movies') {
-    try {
-      if (subFilter === 'on_ott') {
-        // Digital / OTT Releases: using with_release_type=4 (Digital) or flatrate monetization
-        // First try digital release type
-        const digitalRes = await tmdbFetch('/discover/movie', {
-          'release_date.gte': dateStr,
-          'release_date.lte': dateStr,
-          with_release_type: '4|5', // 4=Digital, 5=Physical
-          sort_by: 'popularity.desc',
-          include_adult: false,
-        }).catch(() => ({ results: [] }));
+  // 1 & 2. Fetch Movies and TV Shows concurrently where possible
+  if (subFilter === 'all') {
+    const fetchMovies = contentType === 'all' || contentType === 'movies';
+    const fetchTv = contentType === 'all' || contentType === 'shows';
 
-        // Also check OTT provider availability in region IN
-        const ottRes = await tmdbFetch('/discover/movie', {
-          'release_date.gte': dateStr,
-          'release_date.lte': dateStr,
-          with_watch_monetization_types: 'flatrate',
-          watch_region: 'IN',
-          sort_by: 'popularity.desc',
-          include_adult: false,
-        }).catch(() => ({ results: [] }));
+    const [inSettled, globalSettled, tvSettled] = await Promise.allSettled([
+      fetchMovies
+        ? tmdbFetch('/discover/movie', {
+            'primary_release_date.gte': dateStr,
+            'primary_release_date.lte': dateStr,
+            region: 'IN',
+            sort_by: 'popularity.desc',
+            include_adult: false,
+          })
+        : Promise.resolve(null),
+      fetchMovies
+        ? tmdbFetch('/discover/movie', {
+            'primary_release_date.gte': dateStr,
+            'primary_release_date.lte': dateStr,
+            sort_by: 'popularity.desc',
+            include_adult: false,
+          })
+        : Promise.resolve(null),
+      fetchTv
+        ? tmdbFetch('/discover/tv', {
+            'first_air_date.gte': dateStr,
+            'first_air_date.lte': dateStr,
+            sort_by: 'popularity.desc',
+            include_adult: false,
+          })
+        : Promise.resolve(null),
+    ]);
 
-        const movieMap = new Map();
-        [...(digitalRes.results || []), ...(ottRes.results || [])].forEach((m) => {
-          if (!movieMap.has(m.id)) {
-            movieMap.set(m.id, m);
-          }
+    if (fetchMovies) {
+      const inRes = inSettled.status === 'fulfilled' && inSettled.value ? inSettled.value : { results: [] };
+      const globalRes = globalSettled.status === 'fulfilled' && globalSettled.value ? globalSettled.value : { results: [] };
+
+      const movieMap = new Map();
+      // Add IN releases first so they get priority
+      (inRes.results || []).forEach((m) => movieMap.set(m.id, { ...m, isIndian: true }));
+      (globalRes.results || []).forEach((m) => {
+        if (!movieMap.has(m.id)) {
+          movieMap.set(m.id, m);
+        }
+      });
+
+      movieMap.forEach((m) => {
+        const year = m.release_date ? m.release_date.substring(0, 4) : '';
+        items.push({
+          id: m.id,
+          tmdbId: m.id,
+          title: m.title || m.original_title,
+          mediaType: 'movie',
+          posterPath: m.poster_path,
+          backdropPath: m.backdrop_path,
+          releaseDate: m.release_date || dateStr,
+          year,
+          availabilityLabel: year ? `In Theatre • ${year}` : 'In Theatre',
+          availabilityType: 'theatre',
+          popularity: m.popularity || 0,
+          voteAverage: m.vote_average || 0,
+          voteCount: m.vote_count || 0,
         });
-
-        movieMap.forEach((m) => {
-          const year = m.release_date ? m.release_date.substring(0, 4) : '';
-          items.push({
-            id: m.id,
-            tmdbId: m.id,
-            title: m.title || m.original_title,
-            mediaType: 'movie',
-            posterPath: m.poster_path,
-            backdropPath: m.backdrop_path,
-            releaseDate: m.release_date || dateStr,
-            year,
-            availabilityLabel: year ? `On OTT • ${year}` : 'On OTT',
-            availabilityType: 'ott',
-            popularity: m.popularity || 0,
-            voteAverage: m.vote_average || 0,
-            voteCount: m.vote_count || 0,
-          });
-        });
-      } else if (subFilter === 'in_theatres') {
-        // Theatrical releases: release_type=3 (Theatrical) or 2 (Limited)
-        const theatreRes = await tmdbFetch('/discover/movie', {
-          'primary_release_date.gte': dateStr,
-          'primary_release_date.lte': dateStr,
-          with_release_type: '2|3',
-          sort_by: 'popularity.desc',
-          include_adult: false,
-        }).catch(() => ({ results: [] }));
-
-        (theatreRes.results || []).forEach((m) => {
-          const year = m.release_date ? m.release_date.substring(0, 4) : '';
-          items.push({
-            id: m.id,
-            tmdbId: m.id,
-            title: m.title || m.original_title,
-            mediaType: 'movie',
-            posterPath: m.poster_path,
-            backdropPath: m.backdrop_path,
-            releaseDate: m.release_date || dateStr,
-            year,
-            availabilityLabel: year ? `In Theatre • ${year}` : 'In Theatre',
-            availabilityType: 'theatre',
-            popularity: m.popularity || 0,
-            voteAverage: m.vote_average || 0,
-            voteCount: m.vote_count || 0,
-          });
-        });
-      } else {
-        // All movie releases (India prioritized, fallback global)
-        const inRes = await tmdbFetch('/discover/movie', {
-          'primary_release_date.gte': dateStr,
-          'primary_release_date.lte': dateStr,
-          region: 'IN',
-          sort_by: 'popularity.desc',
-          include_adult: false,
-        }).catch(() => ({ results: [] }));
-
-        const globalRes = await tmdbFetch('/discover/movie', {
-          'primary_release_date.gte': dateStr,
-          'primary_release_date.lte': dateStr,
-          sort_by: 'popularity.desc',
-          include_adult: false,
-        }).catch(() => ({ results: [] }));
-
-        const movieMap = new Map();
-        // Add IN releases first so they get priority
-        (inRes.results || []).forEach((m) => movieMap.set(m.id, { ...m, isIndian: true }));
-        (globalRes.results || []).forEach((m) => {
-          if (!movieMap.has(m.id)) {
-            movieMap.set(m.id, m);
-          }
-        });
-
-        movieMap.forEach((m) => {
-          const year = m.release_date ? m.release_date.substring(0, 4) : '';
-          items.push({
-            id: m.id,
-            tmdbId: m.id,
-            title: m.title || m.original_title,
-            mediaType: 'movie',
-            posterPath: m.poster_path,
-            backdropPath: m.backdrop_path,
-            releaseDate: m.release_date || dateStr,
-            year,
-            availabilityLabel: year ? `In Theatre • ${year}` : 'In Theatre',
-            availabilityType: 'theatre',
-            popularity: m.popularity || 0,
-            voteAverage: m.vote_average || 0,
-            voteCount: m.vote_count || 0,
-          });
-        });
-      }
-    } catch (err) {
-      console.error(`[SCHEDULE SERVICE] Error fetching movies for ${dateStr}:`, err.message);
+      });
     }
-  }
 
-  // 2. Fetch TV Shows if contentType is 'all' or 'shows' (and subFilter is not theatre specific)
-  if ((contentType === 'all' || contentType === 'shows') && subFilter !== 'in_theatres') {
-    try {
-      const tvRes = await tmdbFetch('/discover/tv', {
-        'first_air_date.gte': dateStr,
-        'first_air_date.lte': dateStr,
-        sort_by: 'popularity.desc',
-        include_adult: false,
-      }).catch(() => ({ results: [] }));
-
-      (tvRes.results || []).forEach((t) => {
+    if (fetchTv && tvSettled.status === 'fulfilled' && tvSettled.value) {
+      (tvSettled.value.results || []).forEach((t) => {
         // Filter out daily soap operas, reality TV, and talk shows
         if (isDailyTvSerial(t)) {
           return;
@@ -191,8 +121,128 @@ export async function getScheduleForDate(dateStr, contentType = 'all', subFilter
           voteCount: t.vote_count || 0,
         });
       });
-    } catch (err) {
-      console.error(`[SCHEDULE SERVICE] Error fetching TV for ${dateStr}:`, err.message);
+    }
+  } else {
+    // 1. Fetch Movies if contentType is 'all' or 'movies'
+    if (contentType === 'all' || contentType === 'movies') {
+      try {
+        if (subFilter === 'on_ott') {
+          const [digitalSettled, ottSettled] = await Promise.allSettled([
+            tmdbFetch('/discover/movie', {
+              'release_date.gte': dateStr,
+              'release_date.lte': dateStr,
+              with_release_type: '4|5', // 4=Digital, 5=Physical
+              sort_by: 'popularity.desc',
+              include_adult: false,
+            }),
+            tmdbFetch('/discover/movie', {
+              'release_date.gte': dateStr,
+              'release_date.lte': dateStr,
+              with_watch_monetization_types: 'flatrate',
+              watch_region: 'IN',
+              sort_by: 'popularity.desc',
+              include_adult: false,
+            }),
+          ]);
+
+          const digitalRes = digitalSettled.status === 'fulfilled' && digitalSettled.value ? digitalSettled.value : { results: [] };
+          const ottRes = ottSettled.status === 'fulfilled' && ottSettled.value ? ottSettled.value : { results: [] };
+
+          const movieMap = new Map();
+          [...(digitalRes.results || []), ...(ottRes.results || [])].forEach((m) => {
+            if (!movieMap.has(m.id)) {
+              movieMap.set(m.id, m);
+            }
+          });
+
+          movieMap.forEach((m) => {
+            const year = m.release_date ? m.release_date.substring(0, 4) : '';
+            items.push({
+              id: m.id,
+              tmdbId: m.id,
+              title: m.title || m.original_title,
+              mediaType: 'movie',
+              posterPath: m.poster_path,
+              backdropPath: m.backdrop_path,
+              releaseDate: m.release_date || dateStr,
+              year,
+              availabilityLabel: year ? `On OTT • ${year}` : 'On OTT',
+              availabilityType: 'ott',
+              popularity: m.popularity || 0,
+              voteAverage: m.vote_average || 0,
+              voteCount: m.vote_count || 0,
+            });
+          });
+        } else if (subFilter === 'in_theatres') {
+          // Theatrical releases: release_type=3 (Theatrical) or 2 (Limited)
+          const theatreRes = await tmdbFetch('/discover/movie', {
+            'primary_release_date.gte': dateStr,
+            'primary_release_date.lte': dateStr,
+            with_release_type: '2|3',
+            sort_by: 'popularity.desc',
+            include_adult: false,
+          }).catch(() => ({ results: [] }));
+
+          (theatreRes.results || []).forEach((m) => {
+            const year = m.release_date ? m.release_date.substring(0, 4) : '';
+            items.push({
+              id: m.id,
+              tmdbId: m.id,
+              title: m.title || m.original_title,
+              mediaType: 'movie',
+              posterPath: m.poster_path,
+              backdropPath: m.backdrop_path,
+              releaseDate: m.release_date || dateStr,
+              year,
+              availabilityLabel: year ? `In Theatre • ${year}` : 'In Theatre',
+              availabilityType: 'theatre',
+              popularity: m.popularity || 0,
+              voteAverage: m.vote_average || 0,
+              voteCount: m.vote_count || 0,
+            });
+          });
+        }
+      } catch (err) {
+        console.error(`[SCHEDULE SERVICE] Error fetching movies for ${dateStr}:`, err.message);
+      }
+    }
+
+    // 2. Fetch TV Shows if contentType is 'all' or 'shows' (and subFilter is not theatre specific)
+    if ((contentType === 'all' || contentType === 'shows') && subFilter !== 'in_theatres') {
+      try {
+        const tvRes = await tmdbFetch('/discover/tv', {
+          'first_air_date.gte': dateStr,
+          'first_air_date.lte': dateStr,
+          sort_by: 'popularity.desc',
+          include_adult: false,
+        }).catch(() => ({ results: [] }));
+
+        (tvRes.results || []).forEach((t) => {
+          // Filter out daily soap operas, reality TV, and talk shows
+          if (isDailyTvSerial(t)) {
+            return;
+          }
+
+          const year = t.first_air_date ? t.first_air_date.substring(0, 4) : '';
+          items.push({
+            id: t.id,
+            tmdbId: t.id,
+            title: t.name || t.original_name,
+            mediaType: 'tv',
+            posterPath: t.poster_path,
+            backdropPath: t.backdrop_path,
+            releaseDate: t.first_air_date || dateStr,
+            year,
+            availabilityLabel: year ? `New Show • ${year}` : 'New Show',
+            availabilityType: 'show',
+            popularity: t.popularity || 0,
+            voteAverage: t.vote_average || 0,
+            voteCount: t.vote_count || 0,
+          });
+        });
+      } catch (err) {
+        console.error(`[SCHEDULE SERVICE] Error fetching TV for ${dateStr}:`, err.message);
+      }
     }
   }
 

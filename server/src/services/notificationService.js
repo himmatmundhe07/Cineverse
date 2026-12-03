@@ -1,6 +1,26 @@
 import User from '../models/User.js';
 import { Notification } from '../models/Notification.js';
 import { sendExpoPushNotification } from './pushNotificationService.js';
+import { ramCache } from './tmdbService.js';
+
+const UNREAD_CACHE_TTL_SECONDS = 30;
+
+export function invalidateUnreadCountCache(userId) {
+  if (!userId) return;
+  ramCache.del(`unread:${userId.toString()}`);
+}
+
+export async function getCachedUnreadNotificationCount(userId) {
+  if (!userId) return 0;
+  const uid = userId.toString();
+  const key = `unread:${uid}`;
+  const cached = ramCache.get(key);
+  if (typeof cached === 'number') return cached;
+
+  const count = await Notification.countDocuments({ recipient: userId, read: false });
+  ramCache.set(key, count, UNREAD_CACHE_TTL_SECONDS);
+  return count;
+}
 
 /**
  * Creates an in-app notification and dispatches a push notification if enabled.
@@ -72,6 +92,8 @@ export async function createNotification({
       data,
       read: false,
     });
+
+    invalidateUnreadCountCache(recipientId);
 
     // 5. Send Expo Push Notification if user has push enabled & tokens exist
     if (preferences.push !== false && recipient.pushTokens && recipient.pushTokens.length > 0) {

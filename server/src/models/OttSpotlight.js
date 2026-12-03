@@ -10,6 +10,7 @@ const SpotlightItemSchema = new mongoose.Schema(
     releaseDate: { type: String, default: '' },
     voteAverage: { type: Number, default: 0 },
     mediaType: { type: String, default: 'movie' },
+    originalLanguage: { type: String, default: 'en' },
   },
   { _id: false }
 );

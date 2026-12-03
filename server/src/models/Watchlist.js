@@ -58,5 +58,6 @@ const WatchlistSchema = new mongoose.Schema(
 );
 
 WatchlistSchema.index({ user: 1, tmdbId: 1, mediaType: 1 }, { unique: true });
+WatchlistSchema.index({ user: 1, createdAt: -1 });
 
 export const Watchlist = mongoose.model('Watchlist', WatchlistSchema);

@@ -57,7 +57,7 @@ export async function checkWatchlistMovieUpdates() {
   console.log('[CRON] Starting Watchlist movie notification scan...');
 
   try {
-    const allWatchlistItems = await Watchlist.find({});
+    const allWatchlistItems = await Watchlist.find({}).lean();
     if (allWatchlistItems.length === 0) {
       console.log('[CRON] No watchlisted titles found in database.');
       return { processed: 0, notificationsSent: 0 };
@@ -76,7 +76,7 @@ export async function checkWatchlistMovieUpdates() {
       grouped.get(key).push(item);
     }
 
-    for (const [key, items] of grouped.entries()) {
+    const processGroup = async ([key, items]) => {
       const [mediaType, tmdbId] = key.split(':');
 
       try {
@@ -89,65 +89,55 @@ export async function checkWatchlistMovieUpdates() {
         const title = tmdbData.title || tmdbData.name || items[0].title;
         const posterPath = tmdbData.poster_path || items[0].posterPath;
 
-        // 1. Check Theatrical Release
-        const isReleasingOrReleased = releaseDate && releaseDate <= todayStr;
-        if (isReleasingOrReleased) {
-          for (const item of items) {
-            if (!item.inTheatresNotified) {
-              await createNotification({
-                recipientId: item.user,
-                type: 'movie_theatre_release',
-                title: `${title} is in theatres!`,
-                message: `Your watchlisted title ${title} is playing in theatres. Check showtimes now!`,
-                posterPath,
-                data: { tmdbId: item.tmdbId, mediaType: item.mediaType },
-              });
-
-              item.inTheatresNotified = true;
-              item.releaseDate = releaseDate;
-              await item.save();
-              notificationsSent++;
-            }
-          }
-        }
-
-        // 2. Check OTT Streaming Availability
+        const isReleasingOrReleased = Boolean(releaseDate && releaseDate <= todayStr);
         const watchProviders = tmdbData['watch/providers']?.results;
         const inProviders = watchProviders?.IN || watchProviders?.US;
         const flatrate = inProviders?.flatrate;
+        const topProvider = flatrate && flatrate.length > 0 ? flatrate[0].provider_name : null;
 
-        if (flatrate && flatrate.length > 0) {
-          const topProvider = flatrate[0].provider_name;
-          for (const item of items) {
-            if (!item.ottNotified) {
-              await createNotification({
-                recipientId: item.user,
-                type: 'movie_ott_release',
-                title: `${title} is now streaming!`,
-                message: `${title} is now available to watch on ${topProvider}.`,
-                posterPath,
-                data: {
-                  tmdbId: item.tmdbId,
-                  mediaType: item.mediaType,
-                  ottProvider: topProvider,
-                },
-              });
-
-              item.ottNotified = true;
-              await item.save();
-              notificationsSent++;
-            }
-          }
-        }
-
-        // 3. Check for New Trailer
         const videos = tmdbData.videos?.results || [];
         const trailer =
           videos.find((v) => v.site === 'YouTube' && v.type === 'Trailer') ||
           videos.find((v) => v.site === 'YouTube');
 
-        if (trailer && trailer.key) {
-          for (const item of items) {
+        for (const item of items) {
+          const updates = {};
+
+          // 1. Check Theatrical Release
+          if (isReleasingOrReleased && !item.inTheatresNotified) {
+            await createNotification({
+              recipientId: item.user,
+              type: 'movie_theatre_release',
+              title: `${title} is in theatres!`,
+              message: `Your watchlisted title ${title} is playing in theatres. Check showtimes now!`,
+              posterPath,
+              data: { tmdbId: item.tmdbId, mediaType: item.mediaType },
+            });
+            updates.inTheatresNotified = true;
+            updates.releaseDate = releaseDate;
+            notificationsSent++;
+          }
+
+          // 2. Check OTT Streaming Availability
+          if (topProvider && !item.ottNotified) {
+            await createNotification({
+              recipientId: item.user,
+              type: 'movie_ott_release',
+              title: `${title} is now streaming!`,
+              message: `${title} is now available to watch on ${topProvider}.`,
+              posterPath,
+              data: {
+                tmdbId: item.tmdbId,
+                mediaType: item.mediaType,
+                ottProvider: topProvider,
+              },
+            });
+            updates.ottNotified = true;
+            notificationsSent++;
+          }
+
+          // 3. Check for New Trailer
+          if (trailer && trailer.key) {
             const isNewTrailer = !item.trailerKey || item.trailerKey !== trailer.key;
             if (isNewTrailer && !item.trailerNotified) {
               await createNotification({
@@ -162,17 +152,26 @@ export async function checkWatchlistMovieUpdates() {
                   trailerKey: trailer.key,
                 },
               });
-
-              item.trailerNotified = true;
-              item.trailerKey = trailer.key;
-              await item.save();
+              updates.trailerNotified = true;
+              updates.trailerKey = trailer.key;
               notificationsSent++;
             }
+          }
+
+          if (Object.keys(updates).length > 0) {
+            await Watchlist.updateOne({ _id: item._id }, { $set: updates });
           }
         }
       } catch (itemErr) {
         console.warn(`[CRON ERROR] Failed checking ${key}:`, itemErr.message);
       }
+    };
+
+    const entries = Array.from(grouped.entries());
+    const CHUNK_SIZE = 5;
+    for (let i = 0; i < entries.length; i += CHUNK_SIZE) {
+      const chunk = entries.slice(i, i + CHUNK_SIZE);
+      await Promise.allSettled(chunk.map(processGroup));
     }
 
     console.log(`[CRON] Watchlist scan finished. Notifications sent: ${notificationsSent}`);

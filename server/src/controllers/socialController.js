@@ -1,12 +1,18 @@
+import mongoose from 'mongoose';
 import User from '../models/User.js';
 import { Review, Comment } from '../models/Review.js';
 import { Watchlist } from '../models/Watchlist.js';
 import { Interest } from '../models/Interest.js';
+import { Movie } from '../models/Movie.js';
 import { Collection } from '../models/Collection.js';
 import { WatchHistory } from '../models/WatchHistory.js';
 import { Contribution } from '../models/Contribution.js';
 import { createNotification } from '../services/notificationService.js';
 import { getMovieDetails } from '../services/tmdbService.js';
+import {
+  getMostInterestedTitles,
+  invalidateMostInterestedCache,
+} from '../services/mostInterestedService.js';
 
 /**
  * POST /api/social/follow/:targetUserId
@@ -150,19 +156,48 @@ export async function getMovieReviews(req, res) {
       query.seasonNumber = seasonQuery;
     }
 
-    const dbReviews = await Review.find(query)
-      .populate('user', 'fullName username picture')
-      .sort({ createdAt: -1 });
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(Math.max(1, parseInt(req.query.limit, 10) || 30), 100);
+    const skip = (page - 1) * limit;
 
-    const totalVotes = dbReviews.length;
+    const [dbReviews, verdictCounts, seasonAggr] = await Promise.all([
+      Review.find(query)
+        .populate('user', 'fullName username picture')
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      Review.aggregate([
+        { $match: query },
+        { $group: { _id: '$verdict', count: { $sum: 1 } } },
+      ]),
+      mediaType === 'tv'
+        ? Review.aggregate([
+            { $match: { tmdbId: numericId, mediaType: 'tv' } },
+            {
+              $group: {
+                _id: '$seasonNumber',
+                reviewCount: { $sum: 1 },
+                perfection: { $sum: { $cond: [{ $eq: ['$verdict', 'perfection'] }, 1, 0] } },
+                go_for_it: { $sum: { $cond: [{ $eq: ['$verdict', 'go_for_it'] }, 1, 0] } },
+                timepass: { $sum: { $cond: [{ $eq: ['$verdict', 'timepass'] }, 1, 0] } },
+                skip: { $sum: { $cond: [{ $eq: ['$verdict', 'skip'] }, 1, 0] } },
+              },
+            },
+          ])
+        : Promise.resolve([]),
+    ]);
+
     const counts = { perfection: 0, go_for_it: 0, timepass: 0, skip: 0 };
+    let totalVotes = 0;
 
-    for (const r of dbReviews) {
-      const v = r.verdict;
-      if (counts[v] !== undefined) {
-        counts[v] += 1;
+    for (const row of verdictCounts) {
+      const c = row.count || 0;
+      totalVotes += c;
+      if (counts[row._id] !== undefined) {
+        counts[row._id] += c;
       } else {
-        counts.go_for_it += 1;
+        counts.go_for_it += c;
       }
     }
 
@@ -195,20 +230,6 @@ export async function getMovieReviews(req, res) {
     // For TV series, compute aggregate summary per season for season cards
     let seasonsSummary = {};
     if (mediaType === 'tv') {
-      const seasonAggr = await Review.aggregate([
-        { $match: { tmdbId: numericId, mediaType: 'tv' } },
-        {
-          $group: {
-            _id: '$seasonNumber',
-            reviewCount: { $sum: 1 },
-            perfection: { $sum: { $cond: [{ $eq: ['$verdict', 'perfection'] }, 1, 0] } },
-            go_for_it: { $sum: { $cond: [{ $eq: ['$verdict', 'go_for_it'] }, 1, 0] } },
-            timepass: { $sum: { $cond: [{ $eq: ['$verdict', 'timepass'] }, 1, 0] } },
-            skip: { $sum: { $cond: [{ $eq: ['$verdict', 'skip'] }, 1, 0] } },
-          },
-        },
-      ]);
-
       for (const s of seasonAggr) {
         const sNum = s._id !== null ? s._id : 1;
         const sentiments = [
@@ -241,6 +262,10 @@ export async function getMovieReviews(req, res) {
       },
       reviews: dbReviews, // Genuine database reviews only
       seasonsSummary,
+      page,
+      limit,
+      totalReviews: totalVotes,
+      hasMore: skip + dbReviews.length < totalVotes,
     });
   } catch (error) {
     console.error('[SOCIAL CONTROLLER] getMovieReviews error:', error);
@@ -288,12 +313,19 @@ export async function likeReview(req, res) {
     }
 
     const alreadyLiked = review.likes.some((u) => u.toString() === userId.toString());
-    if (!alreadyLiked) {
+    let isLiked = false;
+
+    if (alreadyLiked) {
+      // Toggle unlike
+      review.likes = review.likes.filter((u) => u.toString() !== userId.toString());
+      isLiked = false;
+    } else {
+      // Toggle like
       review.likes.push(userId);
-      await review.save();
+      isLiked = true;
 
       // Trigger like notification to review author if not liking own review
-      if (review.user.toString() !== userId.toString()) {
+      if (review.user && review.user.toString() !== userId.toString()) {
         await createNotification({
           recipientId: review.user,
           senderId: userId,
@@ -311,8 +343,11 @@ export async function likeReview(req, res) {
       }
     }
 
+    await review.save();
+
     return res.json({
       success: true,
+      isLiked,
       likesCount: review.likes.length,
     });
   } catch (error) {
@@ -345,6 +380,8 @@ export async function commentOnReview(req, res) {
       parentComment: parentCommentId || null,
       content: content.trim(),
     });
+
+    await comment.populate('user', 'fullName username picture');
 
     review.commentsCount += 1;
     await review.save();
@@ -477,7 +514,7 @@ export async function updateWatchlistPriority(req, res) {
 export async function getWatchlist(req, res) {
   try {
     const userId = req.user._id;
-    const watchlist = await Watchlist.find({ user: userId }).sort({ createdAt: -1 });
+    const watchlist = await Watchlist.find({ user: userId }).sort({ createdAt: -1 }).lean();
 
     return res.json({
       success: true,
@@ -526,6 +563,10 @@ export async function getInterestStatus(req, res) {
     const mediaType = req.query.type || 'movie';
     const numericId = Number(tmdbId);
 
+    if (!tmdbId || isNaN(numericId)) {
+      return res.status(400).json({ success: false, message: 'Invalid tmdbId' });
+    }
+
     const count = await Interest.countDocuments({ tmdbId: numericId, mediaType });
     let isInterested = false;
 
@@ -550,14 +591,61 @@ export async function getInterestStatus(req, res) {
 }
 
 /**
+ * GET /api/social/interest/most-interested?period=all_time&limit=20
+ * Public endpoint returning genuinely ranked upcoming titles based on unique user Interest records.
+ */
+export async function getMostInterested(req, res) {
+  try {
+    const period = req.query.period || 'all_time';
+    const limit = parseInt(req.query.limit, 10) || 20;
+
+    const data = await getMostInterestedTitles({ period, limit });
+
+    // If user is authenticated, also annotate which returned items the user is interested in
+    let userInterestSet = new Set();
+    if (req.user?._id && data.items.length > 0) {
+      const userInterests = await Interest.find({
+        user: req.user._id,
+        $or: data.items.map((it) => ({ tmdbId: it.tmdbId, mediaType: it.mediaType })),
+      })
+        .select('tmdbId mediaType')
+        .lean();
+
+      userInterestSet = new Set(userInterests.map((u) => `${u.mediaType}:${u.tmdbId}`));
+    }
+
+    const items = data.items.map((it, idx) => ({
+      ...it,
+      rank: idx + 1,
+      isInterested: userInterestSet.has(`${it.mediaType}:${it.tmdbId}`),
+    }));
+
+    return res.json({
+      success: true,
+      period: data.period,
+      totalEligible: data.totalEligible,
+      items,
+      fromCache: data.fromCache,
+    });
+  } catch (error) {
+    console.error('[SOCIAL CONTROLLER] getMostInterested error:', error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+/**
  * POST /api/social/interest/:tmdbId
  */
 export async function toggleInterest(req, res) {
   try {
     const userId = req.user._id;
     const { tmdbId } = req.params;
-    const mediaType = req.body.mediaType || req.query.type || 'movie';
+    const mediaType = (req.body.mediaType || req.query.type || 'movie') === 'tv' ? 'tv' : 'movie';
     const numericId = Number(tmdbId);
+
+    if (!tmdbId || isNaN(numericId) || numericId <= 0) {
+      return res.status(400).json({ success: false, message: 'Invalid tmdbId' });
+    }
 
     const existing = await Interest.findOne({
       user: userId,
@@ -571,13 +659,21 @@ export async function toggleInterest(req, res) {
       await Interest.deleteOne({ _id: existing._id });
       isInterested = false;
     } else {
-      await Interest.create({
-        user: userId,
-        tmdbId: numericId,
-        mediaType,
-      });
+      try {
+        await Interest.create({
+          user: userId,
+          tmdbId: numericId,
+          mediaType,
+        });
+      } catch (err) {
+        // Handle concurrent duplicate tap gracefully (unique index)
+        if (err?.code !== 11000) throw err;
+      }
       isInterested = true;
     }
+
+    // Invalidate Most Interested ranking cache so Home updates immediately
+    invalidateMostInterestedCache();
 
     const count = await Interest.countDocuments({ tmdbId: numericId, mediaType });
 
@@ -761,6 +857,54 @@ export async function getSavedCollections(req, res) {
 }
 
 /**
+ * GET /api/social/collections/:id
+ * Retrieves a collection with strict privacy protection
+ */
+export async function getCollectionDetails(req, res) {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ success: false, message: 'Invalid collection ID' });
+    }
+    const currentUserId = req.user?._id ? req.user._id.toString() : null;
+
+    const collection = await Collection.findById(id)
+      .populate('owner', 'fullName username picture')
+      .lean();
+
+    if (!collection) {
+      return res.status(404).json({ success: false, message: 'Collection not found' });
+    }
+
+    const isOwner = currentUserId && collection.owner?._id?.toString() === currentUserId;
+    if (collection.visibility === 'private' && !isOwner) {
+      return res.status(403).json({ success: false, message: 'This collection is private' });
+    }
+
+    const isSaved = currentUserId
+      ? (collection.savedBy || []).some((uId) => uId.toString() === currentUserId)
+      : false;
+    const isLiked = currentUserId
+      ? (collection.likes || []).some((uId) => uId.toString() === currentUserId)
+      : false;
+
+    return res.json({
+      success: true,
+      collection: {
+        ...collection,
+        coverImageUrl: collection.coverImageUrl || collection.items?.[0]?.posterPath || null,
+        isSaved,
+        isLiked,
+        isOwner: Boolean(isOwner),
+      },
+    });
+  } catch (error) {
+    console.error('[SOCIAL CONTROLLER] getCollectionDetails error:', error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+/**
  * POST /api/social/collections/:id/save
  */
 export async function toggleSaveCollection(req, res) {
@@ -771,6 +915,10 @@ export async function toggleSaveCollection(req, res) {
     const collection = await Collection.findById(id);
     if (!collection) {
       return res.status(404).json({ success: false, message: 'Collection not found' });
+    }
+
+    if (collection.visibility === 'private' && collection.owner.toString() !== userId.toString()) {
+      return res.status(403).json({ success: false, message: 'Cannot save a private collection' });
     }
 
     const savedIndex = collection.savedBy.findIndex(
@@ -1175,43 +1323,70 @@ export async function getMyInterestedMedia(req, res) {
       .lean();
 
     if (!interests.length) {
-      return res.json({ success: true, items: [] });
+      return res.json({ success: true, count: 0, items: [] });
     }
 
-    // Resolve detailed metadata for each title
-    const items = await Promise.all(
-      interests.map(async (item) => {
-        try {
-          const details = await getMovieDetails(item.tmdbId, item.mediaType);
-          if (!details) return null;
+    // Batch fetch cached metadata in one MongoDB query
+    const orFilters = interests.map((item) => ({
+      tmdbId: item.tmdbId,
+      mediaType: item.mediaType || 'movie',
+    }));
 
-          const releaseDate = details.releaseDate || details.firstAirDate || null;
-          // Determine release type
-          let releaseType = 'In Theatre';
-          if (item.mediaType === 'tv') {
-            releaseType = 'OTT / TV';
-          } else if (details.watchProviders?.flatrate?.length > 0) {
-            releaseType = 'OTT';
-          }
+    const cachedMovies = await Movie.find({ $or: orFilters })
+      .select('tmdbId mediaType title posterPath releaseDate genres')
+      .lean();
 
-          return {
-            tmdbId: item.tmdbId,
-            mediaType: item.mediaType,
-            title: details.title || details.name,
-            posterPath: details.posterPath,
-            backdropPath: details.backdropPath,
-            releaseDate,
-            releaseType,
-            voteAverage: details.voteAverage,
-            interestedAt: item.createdAt,
-          };
-        } catch {
-          return null;
-        }
-      })
+    const movieMap = new Map();
+    for (const m of cachedMovies) {
+      movieMap.set(`${m.mediaType || 'movie'}:${m.tmdbId}`, m);
+    }
+
+    // Lightly hydrate only items missing from the local Movie collection
+    const missingInterests = interests.filter(
+      (item) => !movieMap.has(`${item.mediaType || 'movie'}:${item.tmdbId}`)
     );
 
-    const validItems = items.filter(Boolean);
+    if (missingInterests.length > 0) {
+      const hydrated = await Promise.allSettled(
+        missingInterests.map((item) =>
+          getMovieDetails(item.tmdbId, item.mediaType || 'movie')
+        )
+      );
+      for (const result of hydrated) {
+        if (result.status === 'fulfilled' && result.value) {
+          const m = result.value;
+          movieMap.set(`${m.mediaType || 'movie'}:${m.tmdbId}`, m);
+        }
+      }
+    }
+
+    const validItems = [];
+    for (const item of interests) {
+      const mediaType = item.mediaType || 'movie';
+      const details = movieMap.get(`${mediaType}:${item.tmdbId}`);
+      if (!details || !(details.title || details.name)) continue;
+
+      const releaseDate = details.releaseDate || details.firstAirDate || null;
+      let releaseType = mediaType === 'tv' ? 'OTT / TV' : 'In Theatre';
+      if (
+        mediaType !== 'tv' &&
+        Array.isArray(details.watchProviders) &&
+        details.watchProviders.some((p) => p.type === 'flatrate')
+      ) {
+        releaseType = 'OTT';
+      }
+
+      validItems.push({
+        tmdbId: item.tmdbId,
+        mediaType,
+        title: details.title || details.name,
+        posterPath: details.posterPath || null,
+        releaseDate,
+        releaseType,
+        genres: details.genres || [],
+        interestedAt: item.createdAt,
+      });
+    }
 
     return res.json({
       success: true,

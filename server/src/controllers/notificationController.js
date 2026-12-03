@@ -1,6 +1,10 @@
 import User from '../models/User.js';
 import { Notification } from '../models/Notification.js';
 import { checkWatchlistMovieUpdates } from '../services/movieNotificationCron.js';
+import {
+  getCachedUnreadNotificationCount,
+  invalidateUnreadCountCache,
+} from '../services/notificationService.js';
 
 /**
  * GET /api/notifications?category=all|social|movie&page=1&limit=20
@@ -25,7 +29,7 @@ export async function getNotifications(req, res) {
         .limit(limit)
         .lean(),
       Notification.countDocuments(filter),
-      Notification.countDocuments({ recipient: userId, read: false }),
+      getCachedUnreadNotificationCount(userId),
     ]);
 
     return res.json({
@@ -63,7 +67,8 @@ export async function markAsRead(req, res) {
       return res.status(404).json({ success: false, message: 'Notification not found' });
     }
 
-    const unreadCount = await Notification.countDocuments({ recipient: userId, read: false });
+    invalidateUnreadCountCache(userId);
+    const unreadCount = await getCachedUnreadNotificationCount(userId);
 
     return res.json({
       success: true,
@@ -83,6 +88,7 @@ export async function markAllAsRead(req, res) {
   try {
     const userId = req.user._id;
     await Notification.updateMany({ recipient: userId, read: false }, { read: true });
+    invalidateUnreadCountCache(userId);
 
     return res.json({
       success: true,
@@ -108,7 +114,8 @@ export async function deleteNotification(req, res) {
       return res.status(404).json({ success: false, message: 'Notification not found' });
     }
 
-    const unreadCount = await Notification.countDocuments({ recipient: userId, read: false });
+    invalidateUnreadCountCache(userId);
+    const unreadCount = await getCachedUnreadNotificationCount(userId);
 
     return res.json({
       success: true,
