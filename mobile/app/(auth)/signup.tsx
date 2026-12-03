@@ -8,9 +8,9 @@ import {
   Platform,
   TouchableOpacity,
   TextInput,
-  Image,
   Alert,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -226,7 +226,7 @@ export default function SignupScreen() {
             <Image
               source={require('../../assets/cineverse_rainbow_logo_transparent_8k.png')}
               style={styles.logoImage}
-              resizeMode="contain"
+              contentFit="contain"
             />
             <Text style={styles.welcomeTitle}>Create Account</Text>
             <Text style={styles.welcomeSubtitle}>Join the Cineverse movie community</Text>

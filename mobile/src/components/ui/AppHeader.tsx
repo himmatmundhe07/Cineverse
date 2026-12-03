@@ -4,9 +4,9 @@ import {
   Text,
   TouchableOpacity,
   StyleSheet,
-  Image,
   Platform,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Layout } from '../../constants';
@@ -46,7 +46,7 @@ export function AppHeader({
         <Image
           source={require('../../../assets/cineverse_rainbow_logo_transparent_8k.png')}
           style={styles.logoImage}
-          resizeMode="contain"
+          contentFit="contain"
         />
       </TouchableOpacity>
 

@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { accountService, ContributionItem } from '../../services/accountService';
+import { ContributionsSkeleton } from '../skeletons/ScreenSkeletons';
 
 interface ContributionsViewProps {
   onBack: () => void;
@@ -98,10 +99,8 @@ export const ContributionsView: React.FC<ContributionsViewProps> = ({ onBack }) 
         </TouchableOpacity>
       </View>
 
-      {isLoading ? (
-        <View style={styles.centerBox}>
-          <ActivityIndicator size="large" color="#FFFFFF" />
-        </View>
+      {isLoading && contributions.length === 0 ? (
+        <ContributionsSkeleton />
       ) : contributions.length === 0 ? (
         <View style={styles.centerBox}>
           <Ionicons name="add-circle-outline" size={54} color="#333344" />

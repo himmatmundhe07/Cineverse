@@ -17,6 +17,7 @@ import {
   updateNotificationPreferences,
   NotificationPreferences,
 } from '../src/services/notificationService';
+import { NotificationSettingsSkeleton } from '../src/components/skeletons/ScreenSkeletons';
 
 export default function NotificationSettingsScreen() {
   const [prefs, setPrefs] = useState<NotificationPreferences>({
@@ -73,10 +74,7 @@ export default function NotificationSettingsScreen() {
       </View>
 
       {loading ? (
-        <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color="#FF6B2C" />
-          <Text style={styles.loadingText}>Loading settings...</Text>
-        </View>
+        <NotificationSettingsSkeleton />
       ) : (
         <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
           <Text style={styles.sectionHeader}>Alert Types</Text>

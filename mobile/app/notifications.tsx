@@ -5,15 +5,17 @@ import {
   StyleSheet,
   TouchableOpacity,
   ScrollView,
-  Image,
-  ActivityIndicator,
   RefreshControl,
   Alert,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Typography, Layout } from '../src/constants';
+import { NotificationsSkeleton } from '../src/components/skeletons/ScreenSkeletons';
+import { getTmdbImageUrl } from '../src/utils/tmdbImages';
+import { DEVICE_PROFILE } from '../src/utils/deviceTier';
 import {
   CineverseNotification,
   fetchNotifications,
@@ -90,11 +92,7 @@ export default function NotificationsScreen() {
       item.sender?.username?.[0]?.toUpperCase() ||
       'U';
 
-    const posterUri = item.posterPath
-      ? item.posterPath.startsWith('http')
-        ? item.posterPath
-        : `https://image.tmdb.org/t/p/w185${item.posterPath}`
-      : null;
+    const posterUri = getTmdbImageUrl(item.posterPath, 'w185');
 
     return (
       <TouchableOpacity
@@ -107,14 +105,28 @@ export default function NotificationsScreen() {
         <View style={styles.thumbnailWrapper}>
           {isSocial ? (
             item.userAvatar ? (
-              <Image source={{ uri: item.userAvatar }} style={styles.avatarImage} />
+              <Image
+                source={{ uri: item.userAvatar }}
+                style={styles.avatarImage}
+                contentFit="cover"
+                cachePolicy="memory-disk"
+                transition={DEVICE_PROFILE.imageTransitionMs}
+                recyclingKey={`notif-avatar-${item._id}`}
+              />
             ) : (
               <View style={styles.avatarPlaceholder}>
                 <Text style={styles.avatarInitial}>{initial}</Text>
               </View>
             )
           ) : posterUri ? (
-            <Image source={{ uri: posterUri }} style={styles.moviePoster} resizeMode="cover" />
+            <Image
+              source={{ uri: posterUri }}
+              style={styles.moviePoster}
+              contentFit="cover"
+              cachePolicy="memory-disk"
+              transition={DEVICE_PROFILE.imageTransitionMs}
+              recyclingKey={`notif-poster-${item._id}`}
+            />
           ) : (
             <View style={styles.moviePlaceholder}>
               <Ionicons name="film-outline" size={20} color="#8B5CF6" />
@@ -245,11 +257,8 @@ export default function NotificationsScreen() {
       </View>
 
       {/* Main List */}
-      {loading ? (
-        <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color="#FF6B2C" />
-          <Text style={styles.loadingText}>Loading notifications...</Text>
-        </View>
+      {loading && notifications.length === 0 ? (
+        <NotificationsSkeleton />
       ) : error ? (
         <View style={styles.centerContainer}>
           <Ionicons name="alert-circle-outline" size={44} color="#EF4444" />

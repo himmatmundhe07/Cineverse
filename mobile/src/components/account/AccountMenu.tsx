@@ -4,10 +4,10 @@ import {
   Text,
   TouchableOpacity,
   StyleSheet,
-  Image,
   ScrollView,
   Alert,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 
@@ -33,7 +33,7 @@ export const AccountMenu: React.FC<AccountMenuProps> = ({
           <Image
             source={require('../../../assets/cineverse_rainbow_logo_transparent_8k.png')}
             style={styles.logo}
-            resizeMode="contain"
+            contentFit="contain"
           />
         </TouchableOpacity>
 

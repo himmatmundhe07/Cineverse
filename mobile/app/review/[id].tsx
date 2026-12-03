@@ -5,16 +5,18 @@ import {
   StyleSheet,
   TouchableOpacity,
   ScrollView,
-  Image,
-  ActivityIndicator,
   TextInput,
   Alert,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { api } from '../../src/api/client';
 import { useAuth } from '../../src/context/AuthContext';
+import { getTmdbImageUrl } from '../../src/utils/tmdbImages';
+import { DEVICE_PROFILE } from '../../src/utils/deviceTier';
+import { ReviewDetailSkeleton } from '../../src/components/skeletons/ScreenSkeletons';
 
 interface CommentItem {
   _id: string;
@@ -60,7 +62,10 @@ export default function ReviewDetailScreen() {
   const [liked, setLiked] = useState(false);
   const [likesCount, setLikesCount] = useState(0);
 
+  const currentUserId = user ? String((user as any)._id || (user as any).id || '') : '';
+
   useEffect(() => {
+    let cancelled = false;
     async function loadReview() {
       if (!id) return;
       try {
@@ -70,32 +75,57 @@ export default function ReviewDetailScreen() {
           review: ReviewDetails;
           comments: CommentItem[];
         }>(`/social/reviews/${id}`);
+        if (cancelled) return;
         setReview(res.review);
         setComments(res.comments || []);
         setLikesCount(res.review.likes?.length || 0);
-        if (user && res.review.likes) {
-          const currentId = (user as any)._id || (user as any).id;
-          setLiked(res.review.likes.includes(currentId));
-        }
       } catch (err: any) {
         console.warn('Failed loading review:', err.message);
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     }
     loadReview();
-  }, [id, user]);
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
+
+  useEffect(() => {
+    if (!currentUserId || !Array.isArray(review?.likes)) {
+      setLiked(false);
+      return;
+    }
+    setLiked(
+      review.likes.some((u: any) => String(u?._id || u) === currentUserId)
+    );
+  }, [review, currentUserId]);
 
   const handleLike = async () => {
-    if (!review || liked) return;
-    setLiked(true);
-    setLikesCount((prev) => prev + 1);
+    if (!review) return;
+    if (!user) {
+      router.push('/(auth)/login' as any);
+      return;
+    }
+
+    const prevLiked = liked;
+    const prevCount = likesCount;
+    const nextLiked = !prevLiked;
+
+    setLiked(nextLiked);
+    setLikesCount(Math.max(0, prevCount + (nextLiked ? 1 : -1)));
+
     try {
-      await api.post(`/social/reviews/${review._id}/like`);
+      const res = await api.post<{ success: boolean; isLiked?: boolean; likesCount?: number }>(
+        `/social/reviews/${review._id}/like`
+      );
+      if (res?.success) {
+        if (typeof res.isLiked === 'boolean') setLiked(res.isLiked);
+        if (typeof res.likesCount === 'number') setLikesCount(res.likesCount);
+      }
     } catch {
-      // rollback if failed
-      setLiked(false);
-      setLikesCount((prev) => Math.max(0, prev - 1));
+      setLiked(prevLiked);
+      setLikesCount(prevCount);
     }
   };
 
@@ -133,11 +163,8 @@ export default function ReviewDetailScreen() {
         <View style={{ width: 36 }} />
       </View>
 
-      {loading ? (
-        <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color="#FF6B2C" />
-          <Text style={styles.loadingText}>Loading review...</Text>
-        </View>
+      {loading && !review ? (
+        <ReviewDetailSkeleton />
       ) : !review ? (
         <View style={styles.centerContainer}>
           <Ionicons name="alert-circle-outline" size={44} color="#EF4444" />
@@ -163,16 +190,19 @@ export default function ReviewDetailScreen() {
               })
             }
           >
-            {review.moviePoster ? (
-              <Image
-                source={{
-                  uri: review.moviePoster.startsWith('http')
-                    ? review.moviePoster
-                    : `https://image.tmdb.org/t/p/w185${review.moviePoster}`,
-                }}
-                style={styles.moviePoster}
-              />
-            ) : null}
+            {(() => {
+              const posterUrl = getTmdbImageUrl(review.moviePoster, 'w185');
+              return posterUrl ? (
+                <Image
+                  source={{ uri: posterUrl }}
+                  style={styles.moviePoster}
+                  contentFit="cover"
+                  cachePolicy="memory-disk"
+                  transition={DEVICE_PROFILE.imageTransitionMs}
+                  recyclingKey={`review-poster-${review.tmdbId}`}
+                />
+              ) : null;
+            })()}
             <View style={styles.movieInfo}>
               <Text style={styles.movieTitle}>{review.movieTitle}</Text>
               <View style={styles.ratingBadge}>

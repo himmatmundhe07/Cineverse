@@ -4,13 +4,14 @@ import {
   Text,
   TouchableOpacity,
   StyleSheet,
-  Image,
   TextInput,
   Alert,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { UserReviewItem } from '../../services/accountService';
+import { getTmdbImageUrl } from '../../utils/tmdbImages';
 
 interface ReviewsListViewProps {
   reviews: UserReviewItem[];
@@ -230,9 +231,7 @@ export const ReviewsListView: React.FC<ReviewsListViewProps> = ({
         <View style={styles.listContainer}>
           {filteredReviews.map((item) => {
             const conf = VERDICT_CONFIG[item.verdict] || VERDICT_CONFIG.go_for_it;
-            const posterUrl = item.moviePoster
-              ? `https://image.tmdb.org/t/p/w200${item.moviePoster}`
-              : null;
+            const posterUrl = getTmdbImageUrl(item.moviePoster, 'w185');
             const year = new Date(item.createdAt).getFullYear();
             const isTv = item.mediaType === 'tv';
             const subtitle = isTv
@@ -253,7 +252,10 @@ export const ReviewsListView: React.FC<ReviewsListViewProps> = ({
                   <Image
                     source={{ uri: posterUrl }}
                     style={styles.poster}
-                    resizeMode="cover"
+                    contentFit="cover"
+                    cachePolicy="memory-disk"
+                    transition={150}
+                    recyclingKey={`rev-${item._id}`}
                   />
                 ) : (
                   <View style={[styles.poster, styles.posterPlaceholder]}>

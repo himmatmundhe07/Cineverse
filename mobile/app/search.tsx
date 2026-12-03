@@ -6,29 +6,100 @@ import {
   TouchableOpacity,
   FlatList,
   StyleSheet,
-  Image,
   ActivityIndicator,
   ScrollView,
+  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { accountService } from '../src/services/accountService';
+import { useUserActivity } from '../src/context/UserActivityContext';
+import { storage } from '../src/utils/storage';
+import { DEVICE_PROFILE } from '../src/utils/deviceTier';
+import { PersonCard } from '../src/components/common/PersonCard';
+import { FeedListSkeleton } from '../src/components/discovery/BrowseSkeletons';
+import {
+  ContentResultCard,
+  CollectionResultCard,
+  UserResultCard,
+} from '../src/components/common/SearchResultCards';
 
 type SearchCategory = 'content' | 'collections' | 'people' | 'users';
 
 const RECENT_SEARCHES_KEY = '@cineverse_recent_searches';
 
+const CACHE_TTL_MS: Record<SearchCategory, number> = {
+  content: 5 * 60 * 1000,     // 5 minutes
+  people: 30 * 60 * 1000,     // 30 minutes
+  collections: 3 * 60 * 1000, // 3 minutes
+  users: 2 * 60 * 1000,       // 2 minutes
+};
+
+interface CachedSearchState {
+  results: any[];
+  page: number;
+  totalPages: number;
+  totalResults: number;
+  expiresAt: number;
+}
+
+// Persistent in-memory search cache shared across category switches
+const clientSearchCache = new Map<string, CachedSearchState>();
+
+function getSearchCacheKey(category: SearchCategory, q: string) {
+  return `${category}:${q.trim().replace(/\s+/g, ' ').toLowerCase()}`;
+}
+
+function getItemUniqueKey(item: any, category: SearchCategory): string {
+  if (category === 'content') {
+    return `${item.mediaType || 'movie'}:${item.tmdbId || item.id}`;
+  }
+  if (category === 'people') {
+    return `person:${item.id || item.tmdbId}`;
+  }
+  if (category === 'collections') {
+    return `col:${item._id || item.id}`;
+  }
+  return `user:${item._id || item.id}`;
+}
+
+function mergeUniqueResults(existing: any[], incoming: any[], category: SearchCategory): any[] {
+  const seen = new Set(existing.map((it) => getItemUniqueKey(it, category)));
+  const merged = [...existing];
+  for (const item of incoming) {
+    const key = getItemUniqueKey(item, category);
+    if (!seen.has(key)) {
+      seen.add(key);
+      merged.push(item);
+    }
+  }
+  return merged;
+}
+
 export default function SearchScreen() {
+  const { toggleSaveCollection } = useUserActivity();
+
   const [query, setQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState<SearchCategory>('content');
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
+
   const [results, setResults] = useState<any[]>([]);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+
+  const [isTyping, setIsTyping] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [paginationError, setPaginationError] = useState<string | null>(null);
 
   const debounceTimer = useRef<any>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const requestIdRef = useRef(0);
+  const listRef = useRef<FlatList<any>>(null);
 
   // Load recent searches from AsyncStorage on mount
   useEffect(() => {
@@ -36,231 +107,417 @@ export default function SearchScreen() {
       try {
         const stored = await AsyncStorage.getItem(RECENT_SEARCHES_KEY);
         if (stored) {
-          setRecentSearches(JSON.parse(stored));
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed)) setRecentSearches(parsed);
         }
       } catch (err) {
         console.error('Failed to load recent searches:', err);
       }
     };
     loadRecentSearches();
+
+    return () => {
+      if (debounceTimer.current) clearTimeout(debounceTimer.current);
+      if (abortControllerRef.current) abortControllerRef.current.abort();
+    };
   }, []);
 
-  const saveRecentSearch = async (term: string) => {
+  const saveRecentSearch = useCallback(async (term: string) => {
     const trimmed = term.trim();
-    if (!trimmed) return;
+    if (!trimmed || trimmed.length < 2) return;
     try {
-      const updated = [trimmed, ...recentSearches.filter((s) => s.toLowerCase() !== trimmed.toLowerCase())].slice(0, 10);
-      setRecentSearches(updated);
-      await AsyncStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(updated));
+      setRecentSearches((prev) => {
+        const updated = [
+          trimmed,
+          ...prev.filter((s) => s.toLowerCase() !== trimmed.toLowerCase()),
+        ].slice(0, 10);
+        AsyncStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(updated)).catch(() => {});
+        return updated;
+      });
     } catch (err) {
       console.error('Failed to save recent search:', err);
     }
-  };
+  }, []);
 
-  const removeRecentSearch = async (termToRemove: string) => {
+  const removeRecentSearch = useCallback(async (termToRemove: string) => {
     try {
-      const updated = recentSearches.filter((s) => s !== termToRemove);
-      setRecentSearches(updated);
-      await AsyncStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(updated));
+      setRecentSearches((prev) => {
+        const updated = prev.filter((s) => s !== termToRemove);
+        AsyncStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(updated)).catch(() => {});
+        return updated;
+      });
     } catch (err) {
       console.error('Failed to remove recent search:', err);
     }
-  };
+  }, []);
 
-  const clearAllRecentSearches = async () => {
+  const clearAllRecentSearches = useCallback(async () => {
     try {
       setRecentSearches([]);
       await AsyncStorage.removeItem(RECENT_SEARCHES_KEY);
     } catch (err) {
       console.error('Failed to clear recent searches:', err);
     }
-  };
+  }, []);
 
-  // Perform search
-  const performSearch = useCallback(
-    async (searchTerm: string, category: SearchCategory) => {
-      if (!searchTerm.trim()) {
+  // Core search executor with request cancellation + stale response guard + cache
+  const executeSearch = useCallback(
+    async (
+      rawTerm: string,
+      category: SearchCategory,
+      targetPage: number = 1,
+      bypassCache: boolean = false
+    ) => {
+      const normalized = rawTerm.trim().replace(/\s+/g, ' ');
+      if (!normalized) {
         setResults([]);
+        setPage(1);
+        setTotalPages(1);
         setHasSearched(false);
         setIsLoading(false);
+        setIsLoadingMore(false);
+        setIsTyping(false);
+        setErrorMessage(null);
+        setPaginationError(null);
         return;
       }
 
-      setIsLoading(true);
-      setHasSearched(true);
+      const cacheKey = getSearchCacheKey(category, normalized);
+
+      // Page 1 cache hit check
+      if (targetPage === 1 && !bypassCache) {
+        const cached = clientSearchCache.get(cacheKey);
+        if (cached && cached.expiresAt > Date.now()) {
+          if (abortControllerRef.current) {
+            abortControllerRef.current.abort();
+          }
+          requestIdRef.current += 1;
+          setResults(cached.results);
+          setPage(cached.page);
+          setTotalPages(cached.totalPages);
+          setHasSearched(true);
+          setIsLoading(false);
+          setIsTyping(false);
+          setErrorMessage(null);
+          setPaginationError(null);
+          return;
+        }
+      }
+
+      // Cancel previous in-flight request if starting fresh page 1
+      if (targetPage === 1 && abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+      const currentReqId = ++requestIdRef.current;
+
+      if (targetPage === 1) {
+        setIsLoading(true);
+        setErrorMessage(null);
+        setPaginationError(null);
+      } else {
+        setIsLoadingMore(true);
+        setPaginationError(null);
+      }
+      setIsTyping(false);
 
       try {
-        const res = await accountService.globalSearch(searchTerm.trim(), category);
-        setResults(res.results || []);
-      } catch (err) {
-        console.error('Search failed:', err);
-        setResults([]);
+        const res = await accountService.globalSearch(
+          normalized,
+          category,
+          targetPage,
+          controller.signal
+        );
+
+        // Ignore outdated responses if a newer query or category took precedence
+        if (currentReqId !== requestIdRef.current) return;
+
+        const incoming = Array.isArray(res.results) ? res.results : [];
+        const resPage = res.page || targetPage;
+        const resTotalPages = res.totalPages || 1;
+        const resTotalResults = res.totalResults || incoming.length;
+
+        setHasSearched(true);
+        setPage(resPage);
+        setTotalPages(resTotalPages);
+
+        setResults((prev) => {
+          const nextList =
+            targetPage === 1
+              ? mergeUniqueResults([], incoming, category)
+              : mergeUniqueResults(prev, incoming, category);
+
+          // Store aggregated pages in client cache
+          clientSearchCache.set(cacheKey, {
+            results: nextList,
+            page: resPage,
+            totalPages: resTotalPages,
+            totalResults: resTotalResults,
+            expiresAt: Date.now() + CACHE_TTL_MS[category],
+          });
+
+          return nextList;
+        });
+      } catch (err: any) {
+        if (err?.name === 'AbortError' || currentReqId !== requestIdRef.current) {
+          return;
+        }
+        const msg = err?.message || 'Unable to load search results. Please try again.';
+        if (targetPage === 1) {
+          setErrorMessage(msg);
+          setResults([]);
+          setHasSearched(true);
+        } else {
+          setPaginationError(msg);
+        }
       } finally {
-        setIsLoading(false);
+        if (currentReqId === requestIdRef.current) {
+          setIsLoading(false);
+          setIsLoadingMore(false);
+        }
       }
     },
     []
   );
 
-  // Debounced search on query change
+  // Debounced search effect (380ms) on query or category change
   useEffect(() => {
     if (debounceTimer.current) clearTimeout(debounceTimer.current);
 
-    if (!query.trim()) {
+    const trimmed = query.trim();
+    if (!trimmed) {
+      if (abortControllerRef.current) abortControllerRef.current.abort();
+      requestIdRef.current += 1;
       setResults([]);
+      setPage(1);
+      setTotalPages(1);
       setHasSearched(false);
+      setIsLoading(false);
+      setIsLoadingMore(false);
+      setIsTyping(false);
+      setErrorMessage(null);
+      setPaginationError(null);
       return;
     }
 
+    // Avoid unnecessary requests for 1-character queries unless user hits Search button
+    if (trimmed.length < 2) {
+      setIsTyping(false);
+      setIsLoading(false);
+      return;
+    }
+
+    // Check cache immediately before showing typing/loading state
+    const cacheKey = getSearchCacheKey(activeCategory, trimmed);
+    const cached = clientSearchCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      executeSearch(trimmed, activeCategory, 1, false);
+      return;
+    }
+
+    setIsTyping(true);
+    setErrorMessage(null);
+
     debounceTimer.current = setTimeout(() => {
-      performSearch(query, activeCategory);
-    }, 350);
+      executeSearch(trimmed, activeCategory, 1, false);
+    }, 380);
 
     return () => {
       if (debounceTimer.current) clearTimeout(debounceTimer.current);
     };
-  }, [query, activeCategory, performSearch]);
+  }, [query, activeCategory, executeSearch]);
 
-  const handleSelectRecent = (term: string) => {
-    setQuery(term);
-    performSearch(term, activeCategory);
-  };
+  const handleCategoryChange = useCallback((cat: SearchCategory) => {
+    setActiveCategory((prev) => {
+      if (prev === cat) return prev;
+      setPaginationError(null);
+      setErrorMessage(null);
+      listRef.current?.scrollToOffset({ offset: 0, animated: false });
+      return cat;
+    });
+  }, []);
 
-  const handleSubmitSearch = () => {
-    if (query.trim()) {
-      saveRecentSearch(query.trim());
-      performSearch(query.trim(), activeCategory);
+  const handleSelectRecent = useCallback(
+    (term: string) => {
+      setQuery(term);
+      if (debounceTimer.current) clearTimeout(debounceTimer.current);
+      executeSearch(term, activeCategory, 1, false);
+    },
+    [activeCategory, executeSearch]
+  );
+
+  const handleSubmitSearch = useCallback(() => {
+    const trimmed = query.trim();
+    if (!trimmed) return;
+    if (debounceTimer.current) clearTimeout(debounceTimer.current);
+    saveRecentSearch(trimmed);
+    executeSearch(trimmed, activeCategory, 1, true);
+  }, [query, activeCategory, saveRecentSearch, executeSearch]);
+
+  const handleLoadMore = useCallback(() => {
+    if (isLoading || isLoadingMore || isTyping || errorMessage) return;
+    if (page >= totalPages) return;
+    if (!query.trim()) return;
+    executeSearch(query, activeCategory, page + 1, true);
+  }, [
+    isLoading,
+    isLoadingMore,
+    isTyping,
+    errorMessage,
+    page,
+    totalPages,
+    query,
+    activeCategory,
+    executeSearch,
+  ]);
+
+  // ── Card Navigation & Action Handlers ────────────────────────────────
+  const handlePressContent = useCallback(
+    (item: any) => {
+      if (item.title) saveRecentSearch(item.title);
+      router.push(`/media/${item.tmdbId}?type=${item.mediaType || 'movie'}`);
+    },
+    [saveRecentSearch]
+  );
+
+  const handlePressPerson = useCallback(
+    (personId: number) => {
+      const target = results.find((r) => (r.id || r.tmdbId) === personId);
+      if (target?.name) saveRecentSearch(target.name);
+      router.push(`/person/${personId}` as any);
+    },
+    [results, saveRecentSearch]
+  );
+
+  const handlePressCollection = useCallback(
+    (item: any) => {
+      if (item.title) saveRecentSearch(item.title);
+      const colId = item._id || item.id;
+      router.push(`/collection/${colId}` as any);
+    },
+    [saveRecentSearch]
+  );
+
+  const handleToggleSaveCollection = useCallback(
+    async (collectionId: string) => {
+      const user = await storage.getUser();
+      if (!user) {
+        router.push('/(auth)/login' as any);
+        return;
+      }
+
+      // Optimistic toggle
+      setResults((prev) =>
+        prev.map((c) => {
+          const cid = String(c._id || c.id);
+          if (cid !== collectionId) return c;
+          return { ...c, isSaved: !c.isSaved };
+        })
+      );
+
+      try {
+        await toggleSaveCollection(collectionId);
+        // Invalidate collection search cache so saved state stays synced
+        const key = getSearchCacheKey('collections', query);
+        clientSearchCache.delete(key);
+      } catch (err: any) {
+        // Revert optimistic update
+        setResults((prev) =>
+          prev.map((c) => {
+            const cid = String(c._id || c.id);
+            if (cid !== collectionId) return c;
+            return { ...c, isSaved: !c.isSaved };
+          })
+        );
+        Alert.alert('Error', err?.message || 'Could not update saved status.');
+      }
+    },
+    [query, toggleSaveCollection]
+  );
+
+  const handlePressUser = useCallback(
+    (userId: string) => {
+      const target = results.find((r) => String(r._id) === userId);
+      if (target?.username) saveRecentSearch(target.username);
+      router.push(`/user/${userId}` as any);
+    },
+    [results, saveRecentSearch]
+  );
+
+  const renderItem = useCallback(
+    ({ item }: { item: any }) => {
+      if (activeCategory === 'content') {
+        return <ContentResultCard item={item} onPress={handlePressContent} />;
+      }
+      if (activeCategory === 'collections') {
+        return (
+          <CollectionResultCard
+            item={item}
+            isSaved={Boolean(item.isSaved)}
+            onPress={handlePressCollection}
+            onToggleSave={handleToggleSaveCollection}
+          />
+        );
+      }
+      if (activeCategory === 'people') {
+        return <PersonCard person={item} variant="row" onPress={handlePressPerson} />;
+      }
+      return <UserResultCard item={item} onPress={handlePressUser} />;
+    },
+    [
+      activeCategory,
+      handlePressContent,
+      handlePressCollection,
+      handleToggleSaveCollection,
+      handlePressPerson,
+      handlePressUser,
+    ]
+  );
+
+  const keyExtractor = useCallback(
+    (item: any, index: number) => `${getItemUniqueKey(item, activeCategory)}:${index}`,
+    [activeCategory]
+  );
+
+  const renderFooter = () => {
+    if (isLoadingMore) {
+      return (
+        <View style={styles.footerLoading}>
+          <ActivityIndicator size="small" color="#A855F7" />
+          <Text style={styles.footerText}>Loading more results...</Text>
+        </View>
+      );
     }
+    if (paginationError) {
+      return (
+        <View style={styles.footerError}>
+          <Text style={styles.footerErrorText}>{paginationError}</Text>
+          <TouchableOpacity
+            style={styles.retrySmallBtn}
+            onPress={() => executeSearch(query, activeCategory, page + 1, true)}
+          >
+            <Text style={styles.retrySmallBtnText}>Retry</Text>
+          </TouchableOpacity>
+        </View>
+      );
+    }
+    if (results.length > 0 && page >= totalPages) {
+      return (
+        <View style={styles.footerEnd}>
+          <Text style={styles.footerEndText}>End of results</Text>
+        </View>
+      );
+    }
+    return null;
   };
 
-  // ── Render Item Helpers ──────────────────────────────────────────
-  const renderContentItem = ({ item }: { item: any }) => {
-    const posterUrl = item.posterPath ? `https://image.tmdb.org/t/p/w200${item.posterPath}` : null;
-    const year = item.releaseDate ? item.releaseDate.substring(0, 4) : '';
-    const isTv = item.mediaType === 'tv';
-
-    return (
-      <TouchableOpacity
-        style={styles.contentCard}
-        onPress={() => {
-          saveRecentSearch(item.title);
-          router.push(`/media/${item.tmdbId}?type=${item.mediaType}`);
-        }}
-        activeOpacity={0.7}
-      >
-        {posterUrl ? (
-          <Image source={{ uri: posterUrl }} style={styles.poster} resizeMode="cover" />
-        ) : (
-          <View style={[styles.poster, styles.posterPlaceholder]}>
-            <Ionicons name="film-outline" size={24} color="#555" />
-          </View>
-        )}
-        <View style={styles.contentDetails}>
-          <Text style={styles.contentTitle} numberOfLines={1}>
-            {item.title}
-          </Text>
-          <View style={styles.contentMetaRow}>
-            <View style={[styles.typeBadge, isTv && styles.tvBadge]}>
-              <Text style={styles.typeBadgeText}>{isTv ? 'Show' : 'Movie'}</Text>
-            </View>
-            {year ? <Text style={styles.metaText}>{year}</Text> : null}
-            {item.voteAverage > 0 && (
-              <View style={styles.ratingBadge}>
-                <Ionicons name="star" size={12} color="#F59E0B" />
-                <Text style={styles.ratingText}>{item.voteAverage.toFixed(1)}</Text>
-              </View>
-            )}
-          </View>
-          {item.overview ? (
-            <Text style={styles.overviewText} numberOfLines={2}>
-              {item.overview}
-            </Text>
-          ) : null}
-        </View>
-      </TouchableOpacity>
-    );
-  };
-
-  const renderCollectionItem = ({ item }: { item: any }) => {
-    return (
-      <TouchableOpacity
-        style={styles.collectionCard}
-        onPress={() => {
-          saveRecentSearch(item.title);
-          router.push('/(tabs)/library');
-        }}
-        activeOpacity={0.7}
-      >
-        <View style={styles.collectionIconBox}>
-          <Ionicons name="bookmark" size={24} color="#A855F7" />
-        </View>
-        <View style={styles.collectionDetails}>
-          <Text style={styles.contentTitle} numberOfLines={1}>
-            {item.title}
-          </Text>
-          <Text style={styles.metaText}>
-            {item.itemCount || 0} items • By @{item.owner?.username || 'user'}
-          </Text>
-          {item.description ? (
-            <Text style={styles.overviewText} numberOfLines={1}>
-              {item.description}
-            </Text>
-          ) : null}
-        </View>
-      </TouchableOpacity>
-    );
-  };
-
-  const renderPersonItem = ({ item }: { item: any }) => {
-    const photoUrl = item.profilePath ? `https://image.tmdb.org/t/p/w200${item.profilePath}` : null;
-
-    return (
-      <View style={styles.personCard}>
-        {photoUrl ? (
-          <Image source={{ uri: photoUrl }} style={styles.avatarImg} />
-        ) : (
-          <View style={[styles.avatarImg, styles.avatarPlaceholder]}>
-            <Ionicons name="person" size={24} color="#777" />
-          </View>
-        )}
-        <View style={styles.personDetails}>
-          <Text style={styles.contentTitle}>{item.name}</Text>
-          <Text style={styles.personDept}>{item.knownForDepartment || 'Cast & Crew'}</Text>
-          {item.knownFor ? (
-            <Text style={styles.knownForText} numberOfLines={1}>
-              Known for: {item.knownFor}
-            </Text>
-          ) : null}
-        </View>
-      </View>
-    );
-  };
-
-  const renderUserItem = ({ item }: { item: any }) => {
-    const initials =
-      item.fullName?.[0]?.toUpperCase() || item.username?.[0]?.toUpperCase() || 'U';
-
-    return (
-      <View style={styles.userCard}>
-        {item.picture ? (
-          <Image source={{ uri: item.picture }} style={styles.avatarImg} />
-        ) : (
-          <View style={[styles.avatarImg, styles.initialsAvatar]}>
-            <Text style={styles.initialsText}>{initials}</Text>
-          </View>
-        )}
-        <View style={styles.userDetails}>
-          <Text style={styles.contentTitle}>{item.fullName}</Text>
-          <Text style={styles.userHandle}>@{item.username}</Text>
-          <Text style={styles.metaText}>{item.followersCount || 0} followers</Text>
-        </View>
-      </View>
-    );
-  };
+  const trimmedQuery = query.trim();
 
   return (
     <SafeAreaView style={styles.container}>
-      {/* Search Header matching Screenshot 6 */}
+      {/* Search Header */}
       <View style={styles.header}>
         <View style={styles.searchBar}>
           <Ionicons name="search" size={18} color="#888" style={{ marginLeft: 8, marginRight: 6 }} />
@@ -272,10 +529,18 @@ export default function SearchScreen() {
             onChangeText={setQuery}
             autoFocus
             returnKeyType="search"
+            autoCapitalize="none"
+            autoCorrect={false}
             onSubmitEditing={handleSubmitSearch}
           />
+          {isTyping && !isLoading ? (
+            <ActivityIndicator size="small" color="#8B5CF6" style={{ marginRight: 8 }} />
+          ) : null}
           {query.length > 0 && (
-            <TouchableOpacity onPress={() => setQuery('')} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+            <TouchableOpacity
+              onPress={() => setQuery('')}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            >
               <Ionicons name="close-circle" size={18} color="#888" style={{ marginRight: 8 }} />
             </TouchableOpacity>
           )}
@@ -287,44 +552,40 @@ export default function SearchScreen() {
 
       {/* Horizontal Category Tabs */}
       <View style={styles.tabsRow}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabsContainer}>
-          <TouchableOpacity
-            style={[styles.tab, activeCategory === 'content' && styles.tabActive]}
-            onPress={() => setActiveCategory('content')}
-            activeOpacity={0.7}
-          >
-            <Text style={[styles.tabText, activeCategory === 'content' && styles.tabTextActive]}>Content</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.tab, activeCategory === 'collections' && styles.tabActive]}
-            onPress={() => setActiveCategory('collections')}
-            activeOpacity={0.7}
-          >
-            <Text style={[styles.tabText, activeCategory === 'collections' && styles.tabTextActive]}>Collections</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.tab, activeCategory === 'people' && styles.tabActive]}
-            onPress={() => setActiveCategory('people')}
-            activeOpacity={0.7}
-          >
-            <Text style={[styles.tabText, activeCategory === 'people' && styles.tabTextActive]}>Cast & Crew</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.tab, activeCategory === 'users' && styles.tabActive]}
-            onPress={() => setActiveCategory('users')}
-            activeOpacity={0.7}
-          >
-            <Text style={[styles.tabText, activeCategory === 'users' && styles.tabTextActive]}>Users</Text>
-          </TouchableOpacity>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.tabsContainer}
+        >
+          {(
+            [
+              { key: 'content', label: 'Content' },
+              { key: 'collections', label: 'Collections' },
+              { key: 'people', label: 'Cast & Crew' },
+              { key: 'users', label: 'Users' },
+            ] as const
+          ).map((tab) => (
+            <TouchableOpacity
+              key={tab.key}
+              style={[styles.tab, activeCategory === tab.key && styles.tabActive]}
+              onPress={() => handleCategoryChange(tab.key)}
+              activeOpacity={0.7}
+            >
+              <Text style={[styles.tabText, activeCategory === tab.key && styles.tabTextActive]}>
+                {tab.label}
+              </Text>
+            </TouchableOpacity>
+          ))}
         </ScrollView>
       </View>
 
-      {/* Body: Recent Searches OR Search Results */}
-      {query.trim().length === 0 ? (
-        <View style={styles.recentSection}>
+      {/* Body States */}
+      {trimmedQuery.length === 0 ? (
+        <ScrollView
+          style={styles.recentSection}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+        >
           <View style={styles.recentHeaderRow}>
             <Text style={styles.recentTitle}>RECENT SEARCHES</Text>
             {recentSearches.length > 0 && (
@@ -337,7 +598,7 @@ export default function SearchScreen() {
           {recentSearches.length > 0 ? (
             <View style={styles.chipsRow}>
               {recentSearches.map((term, index) => (
-                <View key={index} style={styles.chip}>
+                <View key={`${term}:${index}`} style={styles.chip}>
                   <TouchableOpacity onPress={() => handleSelectRecent(term)} activeOpacity={0.7}>
                     <Text style={styles.chipText}>{term}</Text>
                   </TouchableOpacity>
@@ -356,35 +617,55 @@ export default function SearchScreen() {
               <Text style={styles.emptyRecentText}>Your recent searches will appear here</Text>
             </View>
           )}
-        </View>
-      ) : isLoading ? (
+        </ScrollView>
+      ) : trimmedQuery.length === 1 && !hasSearched && !isLoading ? (
         <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color="#FFFFFF" />
-          <Text style={styles.loadingText}>Searching {activeCategory}...</Text>
+          <Ionicons name="create-outline" size={40} color="#4B5563" />
+          <Text style={styles.hintTitle}>Keep typing to search...</Text>
+          <Text style={styles.noResultsSubtitle}>
+            Enter at least 2 characters or press Search on your keyboard.
+          </Text>
+        </View>
+      ) : isLoading && results.length === 0 ? (
+        <FeedListSkeleton />
+      ) : errorMessage ? (
+        <View style={styles.centerContainer}>
+          <Ionicons name="cloud-offline-outline" size={48} color="#EF4444" />
+          <Text style={styles.noResultsTitle}>Something went wrong</Text>
+          <Text style={styles.noResultsSubtitle}>{errorMessage}</Text>
+          <TouchableOpacity
+            style={styles.retryBtn}
+            onPress={() => executeSearch(query, activeCategory, 1, true)}
+            activeOpacity={0.8}
+          >
+            <Ionicons name="refresh" size={16} color="#FFFFFF" style={{ marginRight: 6 }} />
+            <Text style={styles.retryBtnText}>Retry Search</Text>
+          </TouchableOpacity>
         </View>
       ) : hasSearched && results.length === 0 ? (
         <View style={styles.centerContainer}>
           <Ionicons name="film-outline" size={48} color="#444" />
           <Text style={styles.noResultsTitle}>No results found</Text>
           <Text style={styles.noResultsSubtitle}>
-            We couldn't find any {activeCategory} matching "{query}"
+            We couldn't find any {activeCategory === 'people' ? 'cast or crew' : activeCategory} matching "{trimmedQuery}"
           </Text>
         </View>
       ) : (
         <FlatList
+          ref={listRef}
           data={results}
-          keyExtractor={(item, index) => String(item.tmdbId || item.id || item._id || index)}
-          renderItem={
-            activeCategory === 'content'
-              ? renderContentItem
-              : activeCategory === 'collections'
-              ? renderCollectionItem
-              : activeCategory === 'people'
-              ? renderPersonItem
-              : renderUserItem
-          }
+          keyExtractor={keyExtractor}
+          renderItem={renderItem}
           contentContainerStyle={styles.resultsList}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          onEndReached={handleLoadMore}
+          onEndReachedThreshold={0.4}
+          ListFooterComponent={renderFooter}
+          initialNumToRender={10}
+          maxToRenderPerBatch={10}
+          windowSize={DEVICE_PROFILE.listWindowSize}
+          removeClippedSubviews
         />
       )}
     </SafeAreaView>
@@ -440,7 +721,7 @@ const styles = StyleSheet.create({
   },
   tabActive: {
     borderBottomWidth: 2,
-    borderBottomColor: '#FFFFFF',
+    borderBottomColor: '#8B5CF6',
   },
   tabText: {
     color: '#888899',
@@ -451,6 +732,7 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
   recentSection: {
+    flex: 1,
     padding: 16,
   },
   recentHeaderRow: {
@@ -511,6 +793,12 @@ const styles = StyleSheet.create({
     marginTop: 12,
     fontSize: 14,
   },
+  hintTitle: {
+    color: '#D1D5DB',
+    fontSize: 15,
+    fontWeight: '600',
+    marginTop: 12,
+  },
   noResultsTitle: {
     color: '#FFFFFF',
     fontSize: 16,
@@ -522,161 +810,67 @@ const styles = StyleSheet.create({
     fontSize: 13,
     textAlign: 'center',
     marginTop: 6,
+    lineHeight: 19,
+  },
+  retryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#8B5CF6',
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 20,
+    marginTop: 16,
+  },
+  retryBtnText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
   },
   resultsList: {
     padding: 16,
-    gap: 12,
+    paddingBottom: 32,
   },
-  contentCard: {
+  footerLoading: {
     flexDirection: 'row',
-    backgroundColor: '#14141B',
-    borderRadius: 12,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: '#22222E',
-    padding: 10,
-    gap: 12,
-  },
-  poster: {
-    width: 60,
-    height: 90,
-    borderRadius: 8,
-    backgroundColor: '#20202B',
-  },
-  posterPlaceholder: {
     alignItems: 'center',
     justifyContent: 'center',
+    paddingVertical: 18,
+    gap: 10,
   },
-  contentDetails: {
-    flex: 1,
-    justifyContent: 'center',
-  },
-  contentTitle: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '700',
-    marginBottom: 4,
-  },
-  contentMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 6,
-  },
-  typeBadge: {
-    backgroundColor: '#262636',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-  },
-  tvBadge: {
-    backgroundColor: '#3B2456',
-  },
-  typeBadgeText: {
-    color: '#D4D4E8',
-    fontSize: 10,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-  },
-  metaText: {
-    color: '#888899',
-    fontSize: 12,
-  },
-  ratingBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-  },
-  ratingText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  overviewText: {
-    color: '#9999AA',
-    fontSize: 12,
-    lineHeight: 16,
-  },
-  collectionCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#14141B',
-    borderRadius: 12,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: '#22222E',
-    gap: 12,
-  },
-  collectionIconBox: {
-    width: 48,
-    height: 48,
-    borderRadius: 10,
-    backgroundColor: '#231733',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  collectionDetails: {
-    flex: 1,
-  },
-  personCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#14141B',
-    borderRadius: 12,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: '#22222E',
-    gap: 12,
-  },
-  avatarImg: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
-    backgroundColor: '#22222E',
-  },
-  avatarPlaceholder: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  initialsAvatar: {
-    backgroundColor: '#2E384D',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  initialsText: {
-    color: '#FFFFFF',
-    fontSize: 18,
-    fontWeight: '700',
-  },
-  personDetails: {
-    flex: 1,
-  },
-  personDept: {
-    color: '#A855F7',
-    fontSize: 12,
-    fontWeight: '600',
-    marginBottom: 2,
-  },
-  knownForText: {
-    color: '#888899',
-    fontSize: 12,
-  },
-  userCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#14141B',
-    borderRadius: 12,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: '#22222E',
-    gap: 12,
-  },
-  userDetails: {
-    flex: 1,
-  },
-  userHandle: {
-    color: '#888899',
+  footerText: {
+    color: '#9CA3AF',
     fontSize: 13,
-    marginBottom: 2,
+  },
+  footerError: {
+    alignItems: 'center',
+    paddingVertical: 16,
+    gap: 8,
+  },
+  footerErrorText: {
+    color: '#EF4444',
+    fontSize: 12.5,
+    textAlign: 'center',
+  },
+  retrySmallBtn: {
+    backgroundColor: '#241F38',
+    borderWidth: 1,
+    borderColor: '#8B5CF6',
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 14,
+  },
+  retrySmallBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  footerEnd: {
+    alignItems: 'center',
+    paddingVertical: 16,
+  },
+  footerEndText: {
+    color: '#6B7280',
+    fontSize: 12,
+    fontWeight: '500',
   },
 });

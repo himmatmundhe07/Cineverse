@@ -5,12 +5,14 @@ import {
   TouchableOpacity,
   StyleSheet,
   Modal,
-  Image,
   ScrollView,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { UserReviewItem } from '../../services/accountService';
+import { getTmdbImageUrl } from '../../utils/tmdbImages';
+import { DEVICE_PROFILE } from '../../utils/deviceTier';
 
 interface ReviewCalendarViewProps {
   reviews: UserReviewItem[];
@@ -290,9 +292,7 @@ export const ReviewCalendarView: React.FC<ReviewCalendarViewProps> = ({
             <ScrollView style={styles.modalList} showsVerticalScrollIndicator={false}>
               {selectedDayReviews?.items.map((item) => {
                 const conf = VERDICT_COLORS[item.verdict] || VERDICT_COLORS.go_for_it;
-                const posterUrl = item.moviePoster
-                  ? `https://image.tmdb.org/t/p/w200${item.moviePoster}`
-                  : null;
+                const posterUrl = getTmdbImageUrl(item.moviePoster, 'w185');
                 const isTv = item.mediaType === 'tv';
                 const typeText = isTv
                   ? `Show${item.seasonNumber ? ` (Season ${item.seasonNumber})` : ''}`
@@ -309,7 +309,14 @@ export const ReviewCalendarView: React.FC<ReviewCalendarViewProps> = ({
                     activeOpacity={0.7}
                   >
                     {posterUrl ? (
-                      <Image source={{ uri: posterUrl }} style={styles.modalPoster} resizeMode="cover" />
+                      <Image
+                        source={{ uri: posterUrl }}
+                        style={styles.modalPoster}
+                        contentFit="cover"
+                        cachePolicy="memory-disk"
+                        transition={DEVICE_PROFILE.imageTransitionMs}
+                        recyclingKey={`cal-rev-${item._id}`}
+                      />
                     ) : (
                       <View style={[styles.modalPoster, styles.posterPlaceholder]}>
                         <Ionicons name="film-outline" size={22} color="#666" />

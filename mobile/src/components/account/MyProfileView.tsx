@@ -5,13 +5,14 @@ import {
   TouchableOpacity,
   StyleSheet,
   ScrollView,
-  Image,
   Modal,
   ActivityIndicator,
   FlatList,
   Alert,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import {
   accountService,
@@ -23,26 +24,42 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useUserActivity } from '../../context/UserActivityContext';
 import { ReviewsListView } from './ReviewsListView';
+import { UserAvatar } from '../common/UserAvatar';
 import { ReviewCalendarView } from './ReviewCalendarView';
+import { getTmdbImageUrl } from '../../utils/tmdbImages';
+import { ProfileSkeleton } from '../skeletons/ScreenSkeletons';
 
 interface MyProfileViewProps {
-  onBack: () => void;
+  stats?: UserProfileStats | null;
+  onRefreshStats?: () => Promise<void> | void;
+  onOpenSettings: () => void;
   onOpenEditProfile: () => void;
+  onOpenContributions?: () => void;
 }
 
 export const MyProfileView: React.FC<MyProfileViewProps> = ({
-  onBack,
+  stats: propStats,
+  onRefreshStats,
+  onOpenSettings,
   onOpenEditProfile,
+  onOpenContributions,
 }) => {
   const { user } = useAuth();
-  const { reviewsVersion, profileVersion, triggerReviewsSync } = useUserActivity();
+  const { reviewsVersion, profileVersion, interestVersion, triggerReviewsSync } = useUserActivity();
 
-  const [stats, setStats] = useState<UserProfileStats | null>(null);
+  const isStatsManagedByParent = propStats !== undefined;
+  const [stats, setStats] = useState<UserProfileStats | null>(propStats ?? null);
   const [reviews, setReviews] = useState<UserReviewItem[]>([]);
   const [interestedItems, setInterestedItems] = useState<InterestedMediaItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Activity Tab: 'reviews' (pen icon) | 'calendar' (calendar icon)
+  useEffect(() => {
+    if (propStats !== undefined) {
+      setStats(propStats);
+    }
+  }, [propStats]);
+
+  // Activity Tab: 'reviews' | 'calendar'
   const [activeTab, setActiveTab] = useState<'reviews' | 'calendar'>('reviews');
 
   // Calendar Month & Year State
@@ -55,16 +72,16 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
   const [followList, setFollowList] = useState<FollowUserItem[]>([]);
   const [isLoadingFollows, setIsLoadingFollows] = useState(false);
 
-  // Fetch all profile data
+  // Fetch all profile data (only fetches stats if parent did not pass stats prop)
   const loadProfileData = useCallback(async () => {
     try {
       const [statsRes, reviewsRes, interestRes] = await Promise.all([
-        accountService.getProfileStats(),
+        isStatsManagedByParent ? Promise.resolve(null) : accountService.getProfileStats(),
         accountService.getUserReviews(),
         accountService.getInterestedMedia(),
       ]);
 
-      if (statsRes.success) setStats(statsRes.user);
+      if (statsRes?.success) setStats(statsRes.user);
       if (reviewsRes.success) setReviews(reviewsRes.reviews || []);
       if (interestRes.success) setInterestedItems(interestRes.items || []);
     } catch (err) {
@@ -72,11 +89,11 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [isStatsManagedByParent]);
 
   useEffect(() => {
     loadProfileData();
-  }, [loadProfileData, reviewsVersion, profileVersion]);
+  }, [loadProfileData, reviewsVersion, profileVersion, interestVersion]);
 
   // Handle Review Delete
   const handleDeleteReview = async (reviewId: string) => {
@@ -87,6 +104,7 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
       if (stats) {
         setStats({ ...stats, reviewsCount: Math.max(0, stats.reviewsCount - 1) });
       }
+      onRefreshStats?.();
     } catch (err: any) {
       Alert.alert('Error', err.message || 'Could not delete review');
     }
@@ -112,14 +130,7 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
     }
   };
 
-  // Compute initials
-  const initials =
-    stats?.fullName?.[0]?.toUpperCase() ||
-    user?.fullName?.[0]?.toUpperCase() ||
-    stats?.username?.[0]?.toUpperCase() ||
-    'HM';
-
-  // Format joined date (e.g. "Joined 1 year ago" or "Joined Nov 2026")
+  // Format joined date
   const joinedText = React.useMemo(() => {
     const dateStr = stats?.createdAt || user?.createdAt;
     if (!dateStr) return 'Joined Cineverse';
@@ -133,20 +144,22 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
     if (diffMonths >= 1) {
       return `Joined ${diffMonths} month${diffMonths > 1 ? 's' : ''} ago`;
     }
-    return `Joined recently`;
+    return 'Joined recently';
   }, [stats?.createdAt, user?.createdAt]);
+
+  const displayName = stats?.fullName || user?.fullName || 'Cineverse Member';
+  const displayUsername = stats?.username || user?.username || 'user';
+  const displayGenres = stats?.favoriteGenres || user?.favoriteGenres || [];
 
   return (
     <View style={styles.container}>
       {/* Top Header */}
       <View style={styles.header}>
-        <TouchableOpacity onPress={onBack} style={styles.backBtn} activeOpacity={0.7}>
-          <Ionicons name="chevron-back" size={24} color="#FFFFFF" />
-        </TouchableOpacity>
         <Image
           source={require('../../../assets/cineverse_rainbow_logo_transparent_8k.png')}
           style={styles.logo}
-          resizeMode="contain"
+          contentFit="contain"
+          cachePolicy="memory-disk"
         />
         <View style={styles.headerRight}>
           <TouchableOpacity
@@ -154,93 +167,161 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
             onPress={() => router.push('/search')}
             activeOpacity={0.7}
           >
-            <Ionicons name="search" size={20} color="#FFFFFF" />
+            <Ionicons name="search" size={19} color="#FFFFFF" />
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.iconBtn}
             onPress={() => router.push('/notifications')}
             activeOpacity={0.7}
           >
-            <Ionicons name="notifications-outline" size={20} color="#FFFFFF" />
+            <Ionicons name="notifications-outline" size={19} color="#FFFFFF" />
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.iconBtn}
+            onPress={onOpenSettings}
+            activeOpacity={0.7}
+          >
+            <Ionicons name="settings-outline" size={19} color="#FFFFFF" />
           </TouchableOpacity>
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        {isLoading ? (
-          <View style={styles.loadingBox}>
-            <ActivityIndicator size="large" color="#FFFFFF" />
-          </View>
-        ) : (
+      {isLoading && !stats && reviews.length === 0 ? (
+        <ProfileSkeleton variant="self" />
+      ) : (
+        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
           <>
-            {/* ── Profile Header matching Screenshot 2 ── */}
-            <View style={styles.profileHeader}>
+            {/* ── Ambient Gradient + Profile Hero Card ── */}
+            <LinearGradient
+              colors={['#211138', '#0F0C1B', '#0B0B0F']}
+              locations={[0, 0.55, 1]}
+              style={styles.heroGradient}
+            >
+              {/* Avatar + Stats Grid */}
               <View style={styles.avatarRow}>
-                {/* Avatar with Initials or Photo */}
-                {stats?.picture && !stats.picture.includes('dicebear') ? (
-                  <Image source={{ uri: stats.picture }} style={styles.avatar} />
-                ) : (
-                  <View style={styles.avatar}>
-                    <Text style={styles.avatarText}>{initials}</Text>
+                {/* Tappable Avatar with Camera Edit Badge */}
+                <TouchableOpacity
+                  style={styles.avatarRing}
+                  onPress={onOpenEditProfile}
+                  activeOpacity={0.85}
+                >
+                  <UserAvatar
+                    uri={stats?.picture ?? user?.picture}
+                    name={displayName}
+                    username={displayUsername}
+                    size={86}
+                  />
+                  <View style={styles.avatarEditBadge}>
+                    <Ionicons name="camera" size={13} color="#FFFFFF" />
                   </View>
-                )}
+                </TouchableOpacity>
 
-                {/* Stats Row: Reviews Posted & Public Collections */}
+                {/* Stats Cards Row */}
                 <View style={styles.statsContainer}>
                   <View style={styles.statBox}>
                     <Text style={styles.statNumber}>{stats?.reviewsCount ?? reviews.length}</Text>
-                    <Text style={styles.statLabel}>Reviews{'\n'}Posted</Text>
+                    <Text style={styles.statLabel}>Reviews</Text>
                   </View>
+                  <View style={styles.statDivider} />
                   <View style={styles.statBox}>
                     <Text style={styles.statNumber}>{stats?.publicCollectionsCount ?? 0}</Text>
-                    <Text style={styles.statLabel}>Public{'\n'}Collections</Text>
+                    <Text style={styles.statLabel}>Collections</Text>
                   </View>
+                  <View style={styles.statDivider} />
+                  <TouchableOpacity
+                    style={styles.statBox}
+                    onPress={() => handleOpenFollows('followers')}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={styles.statNumber}>{stats?.followersCount ?? 0}</Text>
+                    <Text style={styles.statLabel}>Followers</Text>
+                  </TouchableOpacity>
                 </View>
               </View>
 
-              {/* Name & Username */}
-              <Text style={styles.fullName}>{stats?.fullName || user?.fullName || 'Himmat Mundhe'}</Text>
-              <Text style={styles.username}>@{stats?.username || user?.username || 'demu'}</Text>
+              {/* Name, Username & Bio */}
+              <View style={styles.identityBlock}>
+                <Text style={styles.fullName}>{displayName}</Text>
+                <View style={styles.handleJoinedRow}>
+                  <View style={styles.usernamePill}>
+                    <Text style={styles.username}>@{displayUsername}</Text>
+                  </View>
+                  <TouchableOpacity
+                    onPress={() => handleOpenFollows('following')}
+                    style={styles.followingInlineBtn}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={styles.followingInlineText}>
+                      {stats?.followingCount ?? 0} Following
+                    </Text>
+                  </TouchableOpacity>
+                </View>
 
-              {/* Bio if present */}
-              {stats?.bio ? <Text style={styles.bioText}>{stats.bio}</Text> : null}
+                {stats?.bio ? (
+                  <Text style={styles.bioText}>{stats.bio}</Text>
+                ) : (
+                  <TouchableOpacity onPress={onOpenEditProfile} activeOpacity={0.7}>
+                    <Text style={styles.bioPlaceholder}>+ Add a short bio about your taste in cinema</Text>
+                  </TouchableOpacity>
+                )}
 
-              {/* Followers • Following Interactive Row */}
-              <View style={styles.socialRow}>
-                <Ionicons name="people" size={16} color="#888899" />
-                <TouchableOpacity onPress={() => handleOpenFollows('followers')}>
-                  <Text style={styles.socialText}>{stats?.followersCount ?? 0} Followers</Text>
-                </TouchableOpacity>
-                <Text style={styles.socialDot}>•</Text>
-                <TouchableOpacity onPress={() => handleOpenFollows('following')}>
-                  <Text style={styles.socialText}>{stats?.followingCount ?? 0} Following</Text>
-                </TouchableOpacity>
+                {/* Favorite Genres Chips */}
+                {displayGenres.length > 0 ? (
+                  <View style={styles.genresRow}>
+                    {displayGenres.map((g, i) => (
+                      <View key={`${g}:${i}`} style={styles.genrePill}>
+                        <Text style={styles.genrePillText}>{g}</Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+
+                {/* Joined Info */}
+                <View style={styles.joinedRow}>
+                  <Ionicons name="calendar-outline" size={14} color="#8E8A9F" />
+                  <Text style={styles.joinedText}>{joinedText}</Text>
+                  {stats?.age ? (
+                    <>
+                      <Text style={styles.metaDot}>•</Text>
+                      <Text style={styles.joinedText}>{stats.age} yrs</Text>
+                    </>
+                  ) : null}
+                </View>
               </View>
 
-              {/* Joined Date */}
-              <View style={styles.joinedRow}>
-                <Ionicons name="calendar-outline" size={15} color="#888899" />
-                <Text style={styles.joinedText}>{joinedText}</Text>
+              {/* Primary Action Row: Edit Profile + Contributions / Settings */}
+              <View style={styles.actionsRow}>
+                <TouchableOpacity
+                  style={styles.editProfileBtn}
+                  onPress={onOpenEditProfile}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons name="create-outline" size={16} color="#FFFFFF" />
+                  <Text style={styles.editProfileBtnText}>Edit Profile</Text>
+                </TouchableOpacity>
+
+                {onOpenContributions ? (
+                  <TouchableOpacity
+                    style={styles.secondaryActionBtn}
+                    onPress={onOpenContributions}
+                    activeOpacity={0.8}
+                  >
+                    <Ionicons name="add-circle-outline" size={16} color="#C4B5FD" />
+                    <Text style={styles.secondaryActionText}>Contributions</Text>
+                  </TouchableOpacity>
+                ) : null}
               </View>
+            </LinearGradient>
 
-              {/* Edit Profile Full Width Button */}
-              <TouchableOpacity
-                style={styles.editProfileBtn}
-                onPress={onOpenEditProfile}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.editProfileBtnText}>Edit Profile</Text>
-              </TouchableOpacity>
-            </View>
-
-            {/* ── Interested In Section matching Screenshot 2 ── */}
+            {/* ── Interested In Section ── */}
             <View style={styles.interestedSection}>
               <Text style={styles.sectionTitle}>Interested In</Text>
 
               {interestedItems.length === 0 ? (
                 <View style={styles.emptyInterestBox}>
+                  <Ionicons name="flame-outline" size={20} color="#FF6B2C" style={{ marginRight: 8 }} />
                   <Text style={styles.emptyInterestText}>
-                    No interested titles yet. Tap "Interested" on any upcoming movie or show to track it here.
+                    Tap "I'm Interested" on upcoming movies or shows to track them here.
                   </Text>
                 </View>
               ) : (
@@ -250,9 +331,7 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
                   contentContainerStyle={styles.interestedRail}
                 >
                   {interestedItems.map((item) => {
-                    const posterUrl = item.posterPath
-                      ? `https://image.tmdb.org/t/p/w200${item.posterPath}`
-                      : null;
+                    const posterUrl = getTmdbImageUrl(item.posterPath, 'w185');
                     const dateFormatted = item.releaseDate
                       ? new Date(item.releaseDate).toLocaleDateString('en-US', {
                           day: 'numeric',
@@ -274,7 +353,9 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
                           <Image
                             source={{ uri: posterUrl }}
                             style={styles.interestPoster}
-                            resizeMode="cover"
+                            contentFit="cover"
+                            cachePolicy="memory-disk"
+                            transition={150}
                           />
                         ) : (
                           <View style={[styles.interestPoster, styles.posterFallback]}>
@@ -298,7 +379,6 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
 
             {/* ── Activity Tabs (Reviews List vs Review Calendar) ── */}
             <View style={styles.activityTabsRow}>
-              {/* Tab 1: Reviews List (Pen Icon) */}
               <TouchableOpacity
                 style={[styles.activityTab, activeTab === 'reviews' && styles.activityTabActive]}
                 onPress={() => setActiveTab('reviews')}
@@ -306,12 +386,19 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
               >
                 <Ionicons
                   name="create-outline"
-                  size={24}
-                  color={activeTab === 'reviews' ? '#FFFFFF' : '#666677'}
+                  size={20}
+                  color={activeTab === 'reviews' ? '#FFFFFF' : '#6B7280'}
                 />
+                <Text
+                  style={[
+                    styles.activityTabText,
+                    activeTab === 'reviews' && styles.activityTabTextActive,
+                  ]}
+                >
+                  Reviews
+                </Text>
               </TouchableOpacity>
 
-              {/* Tab 2: Calendar (Calendar Icon) */}
               <TouchableOpacity
                 style={[styles.activityTab, activeTab === 'calendar' && styles.activityTabActive]}
                 onPress={() => setActiveTab('calendar')}
@@ -319,13 +406,21 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
               >
                 <Ionicons
                   name="calendar-outline"
-                  size={24}
-                  color={activeTab === 'calendar' ? '#FFFFFF' : '#666677'}
+                  size={20}
+                  color={activeTab === 'calendar' ? '#FFFFFF' : '#6B7280'}
                 />
+                <Text
+                  style={[
+                    styles.activityTabText,
+                    activeTab === 'calendar' && styles.activityTabTextActive,
+                  ]}
+                >
+                  Calendar
+                </Text>
               </TouchableOpacity>
             </View>
 
-            {/* Tab Body */}
+            {/* Active Activity Content */}
             {activeTab === 'reviews' ? (
               <ReviewsListView
                 reviews={reviews}
@@ -341,11 +436,16 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
               />
             )}
           </>
-        )}
-      </ScrollView>
+        </ScrollView>
+      )}
 
-      {/* ── Followers & Following Modal ── */}
-      <Modal visible={!!followModalType} transparent animationType="slide">
+      {/* Followers / Following Modal */}
+      <Modal
+        visible={!!followModalType}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setFollowModalType(null)}
+      >
         <View style={styles.modalOverlay}>
           <View style={styles.modalBox}>
             <View style={styles.modalHeader}>
@@ -358,14 +458,14 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
             </View>
 
             {isLoadingFollows ? (
-              <ActivityIndicator color="#FFFFFF" style={{ padding: 40 }} />
+              <ActivityIndicator size="large" color="#A855F7" style={{ marginVertical: 40 }} />
             ) : followList.length === 0 ? (
               <View style={styles.emptyFollowBox}>
-                <Ionicons name="people-outline" size={44} color="#444" />
+                <Ionicons name="people-outline" size={40} color="#444455" />
                 <Text style={styles.emptyFollowText}>
                   {followModalType === 'followers'
-                    ? 'No followers yet.'
-                    : "You aren't following anyone yet."}
+                    ? 'No followers yet'
+                    : 'Not following anyone yet'}
                 </Text>
               </View>
             ) : (
@@ -373,17 +473,25 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
                 data={followList}
                 keyExtractor={(item) => item._id}
                 renderItem={({ item }) => (
-                  <View style={styles.followItem}>
-                    <View style={styles.followAvatar}>
-                      <Text style={styles.followAvatarText}>
-                        {item.fullName?.[0]?.toUpperCase() || item.username?.[0]?.toUpperCase() || 'U'}
-                      </Text>
-                    </View>
+                  <TouchableOpacity
+                    style={styles.followItem}
+                    onPress={() => {
+                      setFollowModalType(null);
+                      router.push(`/user/${item._id}` as any);
+                    }}
+                    activeOpacity={0.75}
+                  >
+                    <UserAvatar
+                      uri={item.picture}
+                      name={item.fullName}
+                      username={item.username}
+                      size={40}
+                    />
                     <View style={styles.followInfo}>
                       <Text style={styles.followName}>{item.fullName}</Text>
                       <Text style={styles.followHandle}>@{item.username}</Text>
                     </View>
-                  </View>
+                  </TouchableOpacity>
                 )}
                 contentContainerStyle={{ paddingVertical: 8 }}
               />
@@ -405,26 +513,26 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingVertical: 11,
     borderBottomWidth: 1,
-    borderBottomColor: '#161622',
-  },
-  backBtn: {
-    padding: 4,
+    borderBottomColor: '#171526',
+    backgroundColor: '#0B0B0F',
   },
   logo: {
-    width: 120,
-    height: 36,
+    width: 122,
+    height: 34,
   },
   headerRight: {
     flexDirection: 'row',
-    gap: 12,
+    gap: 10,
   },
   iconBtn: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: '#15151F',
+    backgroundColor: '#161423',
+    borderWidth: 1,
+    borderColor: '#25213B',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -432,101 +540,164 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
   },
   loadingBox: {
-    paddingTop: 80,
+    paddingTop: 90,
     alignItems: 'center',
   },
-  profileHeader: {
+  heroGradient: {
     paddingHorizontal: 16,
     paddingTop: 20,
-    paddingBottom: 16,
+    paddingBottom: 18,
   },
   avatarRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 18,
     marginBottom: 16,
   },
-  avatar: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: '#334155',
+  avatarRing: {
+    position: 'relative',
+    padding: 3,
+    borderRadius: 49,
+    borderWidth: 2,
+    borderColor: 'rgba(139, 92, 246, 0.55)',
+  },
+  avatarEditBadge: {
+    position: 'absolute',
+    bottom: 0,
+    right: 0,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: '#8B5CF6',
+    borderWidth: 2,
+    borderColor: '#0F0C1B',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  avatarText: {
-    color: '#FFFFFF',
-    fontSize: 28,
-    fontWeight: '700',
-  },
   statsContainer: {
+    flex: 1,
     flexDirection: 'row',
-    gap: 36,
-    marginRight: 24,
+    alignItems: 'center',
+    justifyContent: 'space-around',
+    backgroundColor: 'rgba(20, 17, 36, 0.72)',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#26213F',
+    paddingVertical: 12,
+    paddingHorizontal: 8,
   },
   statBox: {
     alignItems: 'center',
+    flex: 1,
+  },
+  statDivider: {
+    width: 1,
+    height: 28,
+    backgroundColor: '#27223D',
   },
   statNumber: {
     color: '#FFFFFF',
-    fontSize: 20,
+    fontSize: 18,
     fontWeight: '800',
-    marginBottom: 4,
   },
   statLabel: {
-    color: '#828299',
-    fontSize: 12,
-    textAlign: 'center',
-    lineHeight: 15,
+    color: '#9CA3AF',
+    fontSize: 11,
+    fontWeight: '600',
+    marginTop: 2,
+  },
+  identityBlock: {
+    marginBottom: 16,
   },
   fullName: {
     color: '#FFFFFF',
     fontSize: 22,
     fontWeight: '800',
-    marginBottom: 2,
+    letterSpacing: 0.2,
   },
-  username: {
-    color: '#888899',
-    fontSize: 14,
-    marginBottom: 10,
-  },
-  bioText: {
-    color: '#CCCCCC',
-    fontSize: 13,
-    lineHeight: 18,
-    marginBottom: 10,
-  },
-  socialRow: {
+  handleJoinedRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    marginBottom: 8,
+    gap: 10,
+    marginTop: 6,
   },
-  socialText: {
-    color: '#A0A0B2',
-    fontSize: 13,
+  usernamePill: {
+    backgroundColor: 'rgba(139, 92, 246, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(139, 92, 246, 0.35)',
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 12,
+  },
+  username: {
+    color: '#C4B5FD',
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  followingInlineBtn: {
+    paddingVertical: 3,
+  },
+  followingInlineText: {
+    color: '#9CA3AF',
+    fontSize: 12.5,
     fontWeight: '600',
   },
-  socialDot: {
-    color: '#666677',
-    fontSize: 12,
+  bioText: {
+    color: '#E5E7EB',
+    fontSize: 13.5,
+    lineHeight: 19,
+    marginTop: 10,
+  },
+  bioPlaceholder: {
+    color: '#8B5CF6',
+    fontSize: 13,
+    fontWeight: '600',
+    marginTop: 10,
+  },
+  genresRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 10,
+  },
+  genrePill: {
+    backgroundColor: '#19152B',
+    borderWidth: 1,
+    borderColor: '#2D274A',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+  },
+  genrePillText: {
+    color: '#D1D5DB',
+    fontSize: 11,
+    fontWeight: '600',
   },
   joinedRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    marginBottom: 18,
+    marginTop: 10,
   },
   joinedText: {
-    color: '#888899',
-    fontSize: 13,
+    color: '#8E8A9F',
+    fontSize: 12.5,
+  },
+  metaDot: {
+    color: '#6B7280',
+    fontSize: 12,
+  },
+  actionsRow: {
+    flexDirection: 'row',
+    gap: 10,
   },
   editProfileBtn: {
+    flex: 1.2,
     height: 44,
-    backgroundColor: '#15151F',
+    flexDirection: 'row',
+    gap: 7,
+    backgroundColor: '#8B5CF6',
     borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#262638',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -535,9 +706,27 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
   },
+  secondaryActionBtn: {
+    flex: 1,
+    height: 44,
+    flexDirection: 'row',
+    gap: 6,
+    backgroundColor: '#161326',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#2B2545',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  secondaryActionText: {
+    color: '#C4B5FD',
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+
   // Interested In
   interestedSection: {
-    paddingTop: 10,
+    paddingTop: 8,
     paddingBottom: 16,
   },
   sectionTitle: {
@@ -559,7 +748,7 @@ const styles = StyleSheet.create({
     padding: 8,
     borderWidth: 1,
     borderColor: '#20202C',
-    width: 240,
+    width: 244,
     gap: 10,
   },
   interestPoster: {
@@ -586,32 +775,54 @@ const styles = StyleSheet.create({
     fontSize: 11,
   },
   emptyInterestBox: {
-    paddingHorizontal: 16,
-    paddingVertical: 10,
+    marginHorizontal: 16,
+    backgroundColor: '#12101D',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#221E36',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   emptyInterestText: {
-    color: '#666677',
-    fontSize: 13,
-    lineHeight: 18,
+    flex: 1,
+    color: '#8E8A9F',
+    fontSize: 12.5,
+    lineHeight: 17,
   },
+
   // Activity Tabs
   activityTabsRow: {
     flexDirection: 'row',
     borderTopWidth: 1,
-    borderTopColor: '#161622',
+    borderTopColor: '#181626',
     borderBottomWidth: 1,
-    borderBottomColor: '#161622',
-    marginTop: 6,
+    borderBottomColor: '#181626',
+    marginTop: 4,
   },
   activityTab: {
     flex: 1,
+    flexDirection: 'row',
+    gap: 7,
     alignItems: 'center',
+    justifyContent: 'center',
     paddingVertical: 12,
   },
   activityTabActive: {
     borderBottomWidth: 2,
-    borderBottomColor: '#FFFFFF',
+    borderBottomColor: '#8B5CF6',
   },
+  activityTabText: {
+    color: '#6B7280',
+    fontSize: 13.5,
+    fontWeight: '600',
+  },
+  activityTabTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
+
   // Modal
   modalOverlay: {
     flex: 1,
@@ -658,19 +869,6 @@ const styles = StyleSheet.create({
     borderBottomColor: '#1C1C28',
     gap: 12,
   },
-  followAvatar: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: '#2E384D',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  followAvatarText: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: '700',
-  },
   followInfo: {
     flex: 1,
   },
@@ -681,6 +879,6 @@ const styles = StyleSheet.create({
   },
   followHandle: {
     color: '#888899',
-    fontSize: 13,
+    fontSize: 12,
   },
 });
