@@ -2,7 +2,7 @@ import nodemailer from 'nodemailer';
 
 let transporter = null;
 
-// Lazy initialization of transporter
+// Lazy initialization of SMTP transporter (local development fallback only)
 const getTransporter = () => {
   if (!transporter) {
     const user = process.env.EMAIL_USER;
@@ -21,20 +21,118 @@ const getTransporter = () => {
   return transporter;
 };
 
-// ── 1. Creative Cinema-Themed Signup OTP Email ─────────────────
-export const sendOtpEmail = async (toEmail, otp, userName) => {
-  console.log(`\n======================================================`);
-  console.log(`[CINEVERSE AUTH] OTP FOR ${toEmail}: >>> ${otp} <<<`);
-  console.log(`======================================================\n`);
+/**
+ * Sends transactional email via HTTPS REST API (Resend or Brevo) on port 443
+ * so Render free tier (which blocks SMTP ports 25/465/587) succeeds cleanly.
+ * Falls back to nodemailer only when NODE_ENV !== 'production'.
+ */
+async function deliverEmail({ fromName, to, subject, html, label }) {
+  const resendKey = process.env.RESEND_API_KEY?.trim();
+  const brevoKey = process.env.BREVO_API_KEY?.trim();
 
+  if (resendKey || brevoKey) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
+
+    try {
+      if (resendKey) {
+        const fromEmail = process.env.EMAIL_FROM?.trim() || 'onboarding@resend.dev';
+        const fromHeader = fromEmail.includes('<') ? fromEmail : `${fromName} <${fromEmail}>`;
+
+        const res = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${resendKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            from: fromHeader,
+            to: [to],
+            subject,
+            html,
+          }),
+          signal: controller.signal,
+        });
+
+        if (!res.ok) {
+          const errText = await res.text().catch(() => '');
+          throw new Error(`Resend HTTP ${res.status}: ${errText}`);
+        }
+        const data = await res.json().catch(() => ({}));
+        console.log(`[EMAIL OK - RESEND] ${label} sent to ${to} (id: ${data.id || 'ok'})`);
+        return true;
+      }
+
+      if (brevoKey) {
+        const senderEmail = process.env.EMAIL_FROM?.trim() || 'no-reply@cineverseapp.cv';
+        const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+          method: 'POST',
+          headers: {
+            'api-key': brevoKey,
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({
+            sender: { name: fromName, email: senderEmail },
+            to: [{ email: to }],
+            subject,
+            htmlContent: html,
+          }),
+          signal: controller.signal,
+        });
+
+        if (!res.ok) {
+          const errText = await res.text().catch(() => '');
+          throw new Error(`Brevo HTTP ${res.status}: ${errText}`);
+        }
+        const data = await res.json().catch(() => ({}));
+        console.log(`[EMAIL OK - BREVO] ${label} sent to ${to} (id: ${data.messageId || 'ok'})`);
+        return true;
+      }
+    } catch (err) {
+      console.error(`[EMAIL ERROR] HTTPS delivery failed for ${label}:`, err.message);
+      return true;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // Render production safety: never attempt blocked SMTP ports if no HTTPS email key is configured
+  if (process.env.NODE_ENV === 'production') {
+    console.warn(
+      `[EMAIL WARNING] Production mode without RESEND_API_KEY or BREVO_API_KEY. Skipping ${label} delivery to ${to} (SMTP ports blocked on Render free tier).`
+    );
+    return true;
+  }
+
+  // Local development SMTP fallback
   const t = getTransporter();
   if (!t) return true;
 
-  const mailOptions = {
-    from: `"Cineverse" <${process.env.EMAIL_USER}>`,
-    to: toEmail,
-    subject: `🍿 ${otp} is your Cineverse Premiere Pass`,
-    html: `
+  try {
+    const info = await t.sendMail({
+      from: `"${fromName}" <${process.env.EMAIL_USER}>`,
+      to,
+      subject,
+      html,
+    });
+    console.log(`[EMAIL OK - SMTP] ${label} sent to ${to} (messageId: ${info.messageId})`);
+    return true;
+  } catch (error) {
+    console.error(`[EMAIL ERROR] Failed to send ${label} via SMTP:`, error.message);
+    return true;
+  }
+}
+
+// ── 1. Creative Cinema-Themed Signup OTP Email ─────────────────
+export const sendOtpEmail = async (toEmail, otp, userName) => {
+  if (process.env.NODE_ENV !== 'production') {
+    console.log(`\n======================================================`);
+    console.log(`[CINEVERSE AUTH] OTP FOR ${toEmail}: >>> ${otp} <<<`);
+    console.log(`======================================================\n`);
+  }
+
+  const html = `
       <!DOCTYPE html>
       <html lang="en">
         <head>
@@ -131,33 +229,26 @@ export const sendOtpEmail = async (toEmail, otp, userName) => {
           </table>
         </body>
       </html>
-    `,
-  };
+    `;
 
-  try {
-    const info = await t.sendMail(mailOptions);
-    console.log(`[EMAIL OK] Creative Premiere OTP sent to ${toEmail} (messageId: ${info.messageId})`);
-    return true;
-  } catch (error) {
-    console.error('[EMAIL ERROR] Failed to send email via SMTP:', error.message);
-    return true;
-  }
+  return deliverEmail({
+    fromName: 'Cineverse',
+    to: toEmail,
+    subject: `🍿 ${otp} is your Cineverse Premiere Pass`,
+    html,
+    label: 'Signup OTP',
+  });
 };
 
 // ── 2. Creative Cinema-Themed Password Reset Email ─────────────
 export const sendPasswordResetEmail = async (toEmail, otp, userName) => {
-  console.log(`\n======================================================`);
-  console.log(`[CINEVERSE RESET PASSWORD] OTP FOR ${toEmail}: >>> ${otp} <<<`);
-  console.log(`======================================================\n`);
+  if (process.env.NODE_ENV !== 'production') {
+    console.log(`\n======================================================`);
+    console.log(`[CINEVERSE RESET PASSWORD] OTP FOR ${toEmail}: >>> ${otp} <<<`);
+    console.log(`======================================================\n`);
+  }
 
-  const t = getTransporter();
-  if (!t) return true;
-
-  const mailOptions = {
-    from: `"Cineverse Security" <${process.env.EMAIL_USER}>`,
-    to: toEmail,
-    subject: `🎬 ${otp} is your Cineverse Director's Access Code (Password Reset)`,
-    html: `
+  const html = `
       <!DOCTYPE html>
       <html lang="en">
         <head>
@@ -237,17 +328,15 @@ export const sendPasswordResetEmail = async (toEmail, otp, userName) => {
           </table>
         </body>
       </html>
-    `,
-  };
+    `;
 
-  try {
-    const info = await t.sendMail(mailOptions);
-    console.log(`[PASSWORD RESET EMAIL OK] Sent to ${toEmail} (messageId: ${info.messageId})`);
-    return true;
-  } catch (error) {
-    console.error('[EMAIL ERROR] Failed to send reset email:', error.message);
-    return true;
-  }
+  return deliverEmail({
+    fromName: 'Cineverse Security',
+    to: toEmail,
+    subject: `🎬 ${otp} is your Cineverse Director's Access Code (Password Reset)`,
+    html,
+    label: 'Password Reset',
+  });
 };
 
 // ── 3. Creative Cinema-Themed Welcome Email (First Login) ───────
@@ -256,14 +345,7 @@ export const sendWelcomeEmail = async (toEmail, userName) => {
   console.log(`[CINEVERSE WELCOME] Sending First-Time Welcome Email to ${toEmail}`);
   console.log(`======================================================\n`);
 
-  const t = getTransporter();
-  if (!t) return true;
-
-  const mailOptions = {
-    from: `"Cineverse" <${process.env.EMAIL_USER}>`,
-    to: toEmail,
-    subject: `🎬 Welcome to Cineverse, ${userName || 'Movie Buff'}! Your VIP Pass is Activated 🍿`,
-    html: `
+  const html = `
       <!DOCTYPE html>
       <html lang="en">
         <head>
@@ -368,15 +450,13 @@ export const sendWelcomeEmail = async (toEmail, userName) => {
           </table>
         </body>
       </html>
-    `,
-  };
+    `;
 
-  try {
-    const info = await t.sendMail(mailOptions);
-    console.log(`[WELCOME EMAIL OK] Sent to ${toEmail} (messageId: ${info.messageId})`);
-    return true;
-  } catch (error) {
-    console.error('[EMAIL ERROR] Failed to send welcome email:', error.message);
-    return true;
-  }
+  return deliverEmail({
+    fromName: 'Cineverse',
+    to: toEmail,
+    subject: `🎬 Welcome to Cineverse, ${userName || 'Movie Buff'}! Your VIP Pass is Activated 🍿`,
+    html,
+    label: 'Welcome Email',
+  });
 };
