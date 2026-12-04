@@ -117,6 +117,18 @@ app.get('/api/health', (req, res) => {
   });
 });
 
+// Block direct browser address-bar navigation to API routes (allows /api/health, mobile fetch, and allowed CORS fetch)
+app.use((req, res, next) => {
+  if (req.path === '/api/health') return next();
+  if (req.headers['sec-fetch-mode'] === 'navigate') {
+    return res.status(403).json({
+      success: false,
+      message: 'Direct browser access is disabled for this API.',
+    });
+  }
+  next();
+});
+
 // Database connection readiness check middleware (prevents 10-second request buffering timeouts)
 app.use((req, res, next) => {
   if (req.path === '/api/health') return next();

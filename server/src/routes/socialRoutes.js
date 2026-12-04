@@ -1,5 +1,5 @@
 import express from 'express';
-import { protect, optionalProtect } from '../middleware/authMiddleware.js';
+import { protect } from '../middleware/authMiddleware.js';
 import {
   followUser,
   createReview,
@@ -37,20 +37,19 @@ import { getWatchlistStatus, getWatchHistoryStatus } from '../controllers/status
 
 const router = express.Router();
 
-// Public / optionally protected routes
-router.get('/reviews/movie/:tmdbId', optionalProtect, getMovieReviews);
-router.get('/reviews/user/:userId?', optionalProtect, getUserReviews);
-router.get('/reviews/:id', optionalProtect, getReviewDetails);
-router.get('/interest/most-interested', optionalProtect, getMostInterested);
-router.get('/interest/mine', protect, getMyInterestedMedia);
-router.get('/interest/:tmdbId', optionalProtect, getInterestStatus);
-router.get('/collections/media/:tmdbId', optionalProtect, getPublicCollectionsForMedia);
-router.get('/collections/mine', protect, getMyCollections);
-router.get('/collections/saved', protect, getSavedCollections);
-router.get('/collections/:id', optionalProtect, getCollectionDetails);
-
-// Protected routes below
+// All social, review, interest, and collection routes require authentication
 router.use(protect);
+
+router.get('/reviews/movie/:tmdbId', getMovieReviews);
+router.get('/reviews/user/:userId?', getUserReviews);
+router.get('/reviews/:id', getReviewDetails);
+router.get('/interest/most-interested', getMostInterested);
+router.get('/interest/mine', getMyInterestedMedia);
+router.get('/interest/:tmdbId', getInterestStatus);
+router.get('/collections/media/:tmdbId', getPublicCollectionsForMedia);
+router.get('/collections/mine', getMyCollections);
+router.get('/collections/saved', getSavedCollections);
+router.get('/collections/:id', getCollectionDetails);
 
 router.post('/follow/:targetUserId', followUser);
 

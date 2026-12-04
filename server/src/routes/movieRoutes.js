@@ -1,5 +1,5 @@
 import express from 'express';
-import { optionalProtect } from '../middleware/authMiddleware.js';
+import { protect } from '../middleware/authMiddleware.js';
 import {
   handleSearchMovies,
   handleGlobalSearch,
@@ -21,16 +21,19 @@ import {
 
 const router = express.Router();
 
+// Require authenticated user JWT for all movie/discovery API endpoints
+router.use(protect);
+
 // Schedule feed & day endpoints
 router.get('/schedule/day', handleGetScheduleDay);
 router.get('/schedule/feed', handleGetScheduleFeed);
 
 // Global multi-category search (Content, Collections, People, Users)
-router.get('/search/global', optionalProtect, handleGlobalSearch);
+router.get('/search/global', handleGlobalSearch);
 
 // Discovery & Browse By feeds (must come BEFORE /:tmdbId)
 router.get('/discovery/franchises', handleGetFranchiseDirectory);
-router.get('/discovery', optionalProtect, handleGetDiscovery);
+router.get('/discovery', handleGetDiscovery);
 
 // Search movies with 2-layer caching (RAM + MongoDB)
 router.get('/search', handleSearchMovies);

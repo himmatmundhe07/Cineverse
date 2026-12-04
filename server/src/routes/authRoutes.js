@@ -17,7 +17,7 @@ import {
   getUserFollowers,
   getUserFollowing,
 } from '../controllers/authController.js';
-import { protect, optionalProtect } from '../middleware/authMiddleware.js';
+import { protect } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
 
@@ -61,7 +61,7 @@ router.post('/logout', protect, logoutUser);
 router.put('/profile', protect, updateUserProfile);
 router.put('/change-username', protect, changeUsername);
 router.delete('/delete-account', protect, deleteAccount);
-router.get('/stats/:userId?', optionalProtect, getProfileStats);
+router.get('/stats/:userId?', protect, getProfileStats);
 router.get('/followers/:userId?', protect, getUserFollowers);
 router.get('/following/:userId?', protect, getUserFollowing);
 
