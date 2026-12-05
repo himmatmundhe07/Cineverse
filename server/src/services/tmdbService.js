@@ -934,7 +934,7 @@ const WEEKLY_RAM_TTL_SECONDS = 21600; // 6 hours (aligned with talkCache)
 
 const OTT_PROVIDERS = [
   { id: 8, name: 'Netflix', sectionTitle: "Don't Miss These on Netflix", mediaType: 'movie' },
-  { id: 122, name: 'JioHotstar', sectionTitle: "Don't Miss These on JioHotstar", mediaType: 'movie' },
+  { id: 2336, name: 'JioHotstar', sectionTitle: "Don't Miss These on JioHotstar", mediaType: 'movie' },
   { id: 119, name: 'Amazon Prime Video', sectionTitle: 'Worth Watching on Prime', mediaType: 'movie' },
   { id: 283, name: 'Crunchyroll', sectionTitle: 'Worth Watching on Crunchyroll', mediaType: 'tv' },
   { id: 237, name: 'Sony LIV', sectionTitle: "Don't Miss These on Sony LIV", mediaType: 'movie' },

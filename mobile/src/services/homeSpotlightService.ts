@@ -180,7 +180,7 @@ export async function fetchOttSpotlights(
 
       const grouped: HomeOttSpotlights = {
         netflix: findTitles(8, 'ott_netflix'),
-        jioHotstar: findTitles(122, 'ott_hotstar'),
+        jioHotstar: findTitles(2336, 'ott_hotstar'),
         prime: findTitles(119, 'ott_prime'),
         crunchyroll: findTitles(283, 'ott_crunchyroll'),
         sonyLiv: findTitles(237, 'ott_sonyliv'),

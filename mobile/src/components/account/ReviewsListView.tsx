@@ -231,7 +231,7 @@ export const ReviewsListView: React.FC<ReviewsListViewProps> = ({
         <View style={styles.listContainer}>
           {filteredReviews.map((item) => {
             const conf = VERDICT_CONFIG[item.verdict] || VERDICT_CONFIG.go_for_it;
-            const posterUrl = getTmdbImageUrl(item.moviePoster, 'w185');
+            const posterUrl = getTmdbImageUrl(item.moviePoster);
             const year = new Date(item.createdAt).getFullYear();
             const isTv = item.mediaType === 'tv';
             const subtitle = isTv

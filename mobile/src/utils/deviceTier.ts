@@ -23,9 +23,9 @@ const isLowEndDevice =
 export const DEVICE_PROFILE: DeviceProfile = {
   totalRamGB,
   isLowEndDevice,
-  listPosterSize: isLowEndDevice ? 'w185' : 'w342',
-  detailPosterSize: isLowEndDevice ? 'w342' : 'w500',
-  backdropSize: isLowEndDevice ? 'w500' : 'w780',
+  listPosterSize: isLowEndDevice ? 'w342' : 'w500',
+  detailPosterSize: isLowEndDevice ? 'w500' : 'w780',
+  backdropSize: isLowEndDevice ? 'w780' : 'w1280',
   listWindowSize: isLowEndDevice ? 3 : 5,
   imageTransitionMs: isLowEndDevice ? 0 : 150,
 };

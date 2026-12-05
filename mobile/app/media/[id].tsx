@@ -24,6 +24,7 @@ import Svg, { Path } from 'react-native-svg';
 import { api } from '../../src/api/client';
 import { storage } from '../../src/utils/storage';
 import { getTmdbImageUrl } from '../../src/utils/tmdbImages';
+import { DEVICE_PROFILE } from '../../src/utils/deviceTier';
 import { User } from '../../src/types/auth';
 import { useUserActivity } from '../../src/context/UserActivityContext';
 import { UserAvatar } from '../../src/components/common/UserAvatar';
@@ -222,7 +223,7 @@ const PersonAvatarCard = React.memo(function PersonAvatarCard({
   recyclingKey,
   onPress,
 }: PersonAvatarCardProps) {
-  const profileUri = getTmdbImageUrl(profilePath, 'w185');
+  const profileUri = getTmdbImageUrl(profilePath);
   return (
     <TouchableOpacity
       style={styles.personCard}
@@ -1735,8 +1736,8 @@ export default function MediaDetailScreen() {
     );
   };
 
-  const backdropUri = getTmdbImageUrl(movie?.backdropPath, 'w780');
-  const posterUri = getTmdbImageUrl(movie?.posterPath, 'w500');
+  const backdropUri = getTmdbImageUrl(movie?.backdropPath, DEVICE_PROFILE.backdropSize);
+  const posterUri = getTmdbImageUrl(movie?.posterPath, DEVICE_PROFILE.detailPosterSize);
 
   const releaseYear = movie?.releaseDate ? movie.releaseDate.split('-')[0] : '';
   const runtimeFormatted = movie?.runtime

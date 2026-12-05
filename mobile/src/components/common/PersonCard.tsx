@@ -24,7 +24,7 @@ interface PersonCardProps {
 export const PersonCard = React.memo<PersonCardProps>(
   ({ person, variant = 'row', onPress }) => {
     const personId = person.tmdbId || person.id;
-    const photoUrl = getTmdbImageUrl(person.profilePath, 'w185');
+    const photoUrl = getTmdbImageUrl(person.profilePath);
 
     if (variant === 'avatar') {
       return (

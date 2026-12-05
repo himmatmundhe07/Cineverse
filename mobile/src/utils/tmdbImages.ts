@@ -8,6 +8,7 @@ export type TmdbImageSize = TmdbPosterSize | TmdbProfileSize | TmdbBackdropSize;
 
 function resolveOptimalSize(size: TmdbImageSize): TmdbImageSize {
   if (!DEVICE_PROFILE.isLowEndDevice) {
+    if (size === 'w342') return DEVICE_PROFILE.listPosterSize;
     return size;
   }
 
@@ -20,7 +21,7 @@ function resolveOptimalSize(size: TmdbImageSize): TmdbImageSize {
     case 'w1280':
       return DEVICE_PROFILE.backdropSize;
     case 'h632':
-      return 'w185';
+      return 'w342';
     default:
       return size;
   }

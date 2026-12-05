@@ -208,7 +208,7 @@ export default function UserProfileDetailScreen() {
           </View>
         }
         renderItem={({ item }) => {
-          const posterUrl = getTmdbImageUrl(item.moviePoster, 'w185');
+          const posterUrl = getTmdbImageUrl(item.moviePoster);
           return (
             <TouchableOpacity
               style={styles.reviewCard}

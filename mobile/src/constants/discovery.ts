@@ -425,7 +425,7 @@ export interface OttPlatformOption {
 export const OTT_PLATFORM_OPTIONS: OttPlatformOption[] = [
   { id: '8', name: 'Netflix', asset: require('../../assets/Netfix.png') },
   { id: '119', name: 'Prime Video', asset: require('../../assets/Prime video.png') },
-  { id: '122', name: 'JioHotstar', asset: require('../../assets/JioHotstar.png') },
+  { id: '2336', name: 'JioHotstar', asset: require('../../assets/JioHotstar.png') },
   { id: '283', name: 'Crunchyroll', asset: require('../../assets/Crunchyroll.png') },
   { id: '237', name: 'SonyLIV', asset: require('../../assets/Sony Liv.png') },
   { id: '232', name: 'Zee5', iconName: 'play-circle', iconColor: '#A855F7' },

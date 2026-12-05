@@ -331,7 +331,7 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
                   contentContainerStyle={styles.interestedRail}
                 >
                   {interestedItems.map((item) => {
-                    const posterUrl = getTmdbImageUrl(item.posterPath, 'w185');
+                    const posterUrl = getTmdbImageUrl(item.posterPath);
                     const dateFormatted = item.releaseDate
                       ? new Date(item.releaseDate).toLocaleDateString('en-US', {
                           day: 'numeric',

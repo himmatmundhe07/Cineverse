@@ -48,7 +48,7 @@ export const FollowingActivityCard = React.memo<FollowingActivityCardProps>(
     const posterUrl = item.posterPath
       ? item.posterPath.startsWith('http')
         ? item.posterPath
-        : getTmdbImageUrl(item.posterPath, 'w185')
+        : getTmdbImageUrl(item.posterPath)
       : null;
 
     const verdictInfo = item.verdict ? VERDICT_META[item.verdict] : null;
@@ -182,7 +182,7 @@ interface RankedMediaCardProps {
 
 export const RankedMediaCard = React.memo<RankedMediaCardProps>(
   ({ item, onPress }) => {
-    const posterUrl = getTmdbImageUrl(item.posterPath, 'w185');
+    const posterUrl = getTmdbImageUrl(item.posterPath);
     const year = item.releaseDate ? item.releaseDate.substring(0, 4) : '';
     const isTv = item.mediaType === 'tv';
     const typeLabel = item.isAnime ? 'Anime' : isTv ? 'Show' : 'Movie';

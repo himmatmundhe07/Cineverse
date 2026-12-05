@@ -283,7 +283,7 @@ interface HypeCardProps {
 
 const HypeCard = React.memo<HypeCardProps>(({ item, rank, fullWidth = false, onPress }) => {
   const releaseInfo = formatShortReleaseDate(item.releaseDate);
-  const posterUri = getTmdbImageUrl(item.posterPath, 'w185');
+  const posterUri = getTmdbImageUrl(item.posterPath);
   const availabilityLabel = item.releaseType || (item.mediaType === 'tv' ? 'Show' : 'In Theatre');
 
   return (

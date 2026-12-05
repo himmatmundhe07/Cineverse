@@ -177,7 +177,7 @@ export async function fetchHomeDashboard(
       : [],
     ottWeekly: {
       netflix: getOttCards(8, 'ott_netflix'),
-      jioHotstar: getOttCards(122, 'ott_hotstar'),
+      jioHotstar: getOttCards(2336, 'ott_hotstar'),
       prime: getOttCards(119, 'ott_prime'),
       crunchyroll: getOttCards(283, 'ott_crunchyroll'),
       sonyLiv: getOttCards(237, 'ott_sonyliv'),

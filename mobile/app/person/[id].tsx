@@ -60,7 +60,7 @@ interface CreditRowProps {
 }
 
 const FilmographyRow = React.memo<CreditRowProps>(({ item, onPress }) => {
-  const posterUrl = getTmdbImageUrl(item.posterPath, 'w185');
+  const posterUrl = getTmdbImageUrl(item.posterPath);
   const year = item.releaseDate ? item.releaseDate.slice(0, 4) : 'TBA';
   const isTv = item.mediaType === 'tv';
   const roleLabel =

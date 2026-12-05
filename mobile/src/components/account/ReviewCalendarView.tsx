@@ -292,7 +292,7 @@ export const ReviewCalendarView: React.FC<ReviewCalendarViewProps> = ({
             <ScrollView style={styles.modalList} showsVerticalScrollIndicator={false}>
               {selectedDayReviews?.items.map((item) => {
                 const conf = VERDICT_COLORS[item.verdict] || VERDICT_COLORS.go_for_it;
-                const posterUrl = getTmdbImageUrl(item.moviePoster, 'w185');
+                const posterUrl = getTmdbImageUrl(item.moviePoster);
                 const isTv = item.mediaType === 'tv';
                 const typeText = isTv
                   ? `Show${item.seasonNumber ? ` (Season ${item.seasonNumber})` : ''}`

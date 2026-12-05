@@ -191,7 +191,7 @@ export default function ReviewDetailScreen() {
             }
           >
             {(() => {
-              const posterUrl = getTmdbImageUrl(review.moviePoster, 'w185');
+              const posterUrl = getTmdbImageUrl(review.moviePoster);
               return posterUrl ? (
                 <Image
                   source={{ uri: posterUrl }}

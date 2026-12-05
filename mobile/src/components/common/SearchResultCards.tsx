@@ -13,7 +13,7 @@ interface ContentCardProps {
 }
 
 export const ContentResultCard = React.memo<ContentCardProps>(({ item, onPress }) => {
-  const posterUrl = getTmdbImageUrl(item.posterPath, 'w185');
+  const posterUrl = getTmdbImageUrl(item.posterPath);
   const year = item.releaseDate ? item.releaseDate.substring(0, 4) : '';
   const isTv = item.mediaType === 'tv';
   const typeLabel = item.isAnime ? 'Anime' : isTv ? 'Show' : 'Movie';

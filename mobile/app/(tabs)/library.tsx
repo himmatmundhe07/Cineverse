@@ -675,7 +675,7 @@ export default function LibraryTab() {
             refreshing={isRefreshing}
             onRefresh={handlePullRefresh}
             renderItem={({ item }) => {
-              const posterUri = getTmdbImageUrl(item.posterPath, 'w185');
+              const posterUri = getTmdbImageUrl(item.posterPath);
               const year = item.releaseDate ? item.releaseDate.substring(0, 4) : '';
               const isActionsRevealed = revealedActionsItemId === item._id;
 
@@ -845,7 +845,7 @@ export default function LibraryTab() {
 
                 {/* Items in that month */}
                 {monthGroup.items.map((hItem) => {
-                  const posterUri = getTmdbImageUrl(hItem.posterPath, 'w185');
+                  const posterUri = getTmdbImageUrl(hItem.posterPath);
                   const year = hItem.releaseDate ? hItem.releaseDate.substring(0, 4) : '';
 
                   // Verdict badge color & label
