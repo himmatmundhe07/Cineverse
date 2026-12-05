@@ -10,6 +10,7 @@ import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Layout } from '../../constants';
+import { MAX_CONTENT_WIDTH } from '../../utils/responsive';
 
 interface AppHeaderProps {
   onSearchPress: () => void;
@@ -36,22 +37,23 @@ export function AppHeader({
 
   return (
     <View style={[styles.container, { paddingTop: topPadding + 4 }]}>
-      {/* Brand Logo with 8K Rainbow Cineverse Logo (Fully visible, Tappable to Return to Dashboard) */}
-      <TouchableOpacity
-        style={styles.brand}
-        onPress={onLogoPress}
-        activeOpacity={0.8}
-        disabled={!onLogoPress}
-      >
-        <Image
-          source={require('../../../assets/cineverse_rainbow_logo_transparent_8k.png')}
-          style={styles.logoImage}
-          contentFit="contain"
-        />
-      </TouchableOpacity>
+      <View style={styles.innerRow}>
+        {/* Brand Logo with Rainbow Cineverse Logo */}
+        <TouchableOpacity
+          style={styles.brand}
+          onPress={onLogoPress}
+          activeOpacity={0.8}
+          disabled={!onLogoPress}
+        >
+          <Image
+            source={require('../../../assets/cineverse_rainbow_logo_transparent_8k.png')}
+            style={styles.logoImage}
+            contentFit="contain"
+          />
+        </TouchableOpacity>
 
-      {/* Right Action Cluster using Vector Icons (No Emojis) */}
-      <View style={styles.actions}>
+        {/* Right Action Cluster using Vector Icons (No Emojis) */}
+        <View style={styles.actions}>
         {/* Search */}
         <TouchableOpacity
           style={styles.iconButton}
@@ -109,15 +111,13 @@ export function AppHeader({
           )}
         </TouchableOpacity>
       </View>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
     paddingLeft: 5, // Closer to the left edge
     paddingRight: 10,
     paddingBottom: 8,
@@ -125,6 +125,14 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#121216',
     zIndex: 10,
+  },
+  innerRow: {
+    width: '100%',
+    maxWidth: MAX_CONTENT_WIDTH,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
   },
   brand: {
     flexDirection: 'row',

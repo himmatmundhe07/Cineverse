@@ -9,7 +9,6 @@ import {
   ActivityIndicator,
   Modal,
   TextInput,
-  Dimensions,
   StatusBar,
   Alert,
 } from 'react-native';
@@ -19,6 +18,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { api } from '../../src/api/client';
 import { storage } from '../../src/utils/storage';
 import { getTmdbImageUrl } from '../../src/utils/tmdbImages';
+import { MAX_CONTENT_WIDTH, useResponsiveLayout } from '../../src/utils/responsive';
 import { LibrarySkeleton } from '../../src/components/skeletons/ScreenSkeletons';
 import { AppHeader } from '../../src/components/ui/AppHeader';
 import {
@@ -33,8 +33,6 @@ import {
   CollectionItem,
   WatchHistoryMonthGroup,
 } from '../../src/context/UserActivityContext';
-
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 type MainSection = 'collections' | 'watch_later' | 'watch_history';
 type CollectionsSubFilter = 'mine' | 'saved';
@@ -63,6 +61,7 @@ function formatRelativeTime(dateInput: string | Date | undefined): string {
 }
 
 export default function LibraryTab() {
+  const { collectionColumns, isTablet } = useResponsiveLayout();
   // Navigation & Overlays
   const [activeOverlay, setActiveOverlay] = useState<'none' | 'menu' | 'explore' | 'notifications'>('none');
   const [unreadCount, setUnreadCount] = useState(0);
@@ -309,6 +308,7 @@ export default function LibraryTab() {
   // ── Render Header Navigation Tabs ──
   const renderMainNavigation = () => (
     <View style={styles.mainNavRow}>
+      <View style={styles.mainNavCenteredRow}>
       <TouchableOpacity
         style={styles.mainNavTab}
         onPress={() => {
@@ -389,13 +389,14 @@ export default function LibraryTab() {
         </View>
         {activeSection === 'watch_history' && <View style={styles.mainNavIndicator} />}
       </TouchableOpacity>
+      </View>
     </View>
   );
 
   // ── Render SECTION 1: Collections ──
   const renderCollectionsSection = () => {
     return (
-      <View style={{ flex: 1 }}>
+      <View style={styles.centeredSection}>
         {/* Secondary Filters Row: Created by Me | Saved & Search Icon */}
         <View style={styles.subFilterBar}>
           <View style={styles.subPillsGroup}>
@@ -482,8 +483,11 @@ export default function LibraryTab() {
           </View>
         ) : (
           <FlatList
+            key={`collections-cols-${collectionColumns}`}
             data={filteredCollections}
+            numColumns={collectionColumns}
             keyExtractor={(item) => item._id}
+            columnWrapperStyle={collectionColumns > 1 ? styles.collectionColumnWrapper : undefined}
             contentContainerStyle={styles.collectionsListContent}
             refreshing={isRefreshing}
             onRefresh={handlePullRefresh}
@@ -492,12 +496,23 @@ export default function LibraryTab() {
 
               return (
                 <TouchableOpacity
-                  style={styles.collectionCard}
+                  style={[
+                    styles.collectionCard,
+                    collectionColumns > 1 && {
+                      flex: 1,
+                      maxWidth: `${100 / collectionColumns}%` as any,
+                    },
+                  ]}
                   onPress={() => router.push(`/collection/${item._id}` as any)}
                   activeOpacity={0.8}
                 >
                   {/* Cover */}
-                  <View style={styles.collectionCoverWrapper}>
+                  <View
+                    style={[
+                      styles.collectionCoverWrapper,
+                      isTablet && styles.collectionCoverWrapperTablet,
+                    ]}
+                  >
                     {coverUri ? (
                       <Image
                         source={{ uri: coverUri }}
@@ -573,7 +588,7 @@ export default function LibraryTab() {
     };
 
     return (
-      <View style={{ flex: 1 }}>
+      <View style={styles.centeredSection}>
         {/* Dropdown Filters Bar */}
         <View style={styles.dropdownsBar}>
           {/* Priority Dropdown */}
@@ -1162,10 +1177,21 @@ const styles = StyleSheet.create({
 
   // Main Nav Tabs
   mainNavRow: {
-    flexDirection: 'row',
     backgroundColor: '#000000',
     borderBottomWidth: 1,
     borderBottomColor: '#1A1728',
+  },
+  mainNavCenteredRow: {
+    flexDirection: 'row',
+    width: '100%',
+    maxWidth: MAX_CONTENT_WIDTH,
+    alignSelf: 'center',
+  },
+  centeredSection: {
+    flex: 1,
+    width: '100%',
+    maxWidth: MAX_CONTENT_WIDTH,
+    alignSelf: 'center',
   },
   mainNavTab: {
     flex: 1,
@@ -1265,6 +1291,9 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
     gap: 16,
   },
+  collectionColumnWrapper: {
+    gap: 16,
+  },
   collectionCard: {
     backgroundColor: '#0F0D1B',
     borderRadius: 14,
@@ -1274,8 +1303,13 @@ const styles = StyleSheet.create({
   },
   collectionCoverWrapper: {
     width: '100%',
-    height: 180,
+    aspectRatio: 16 / 9,
+    maxHeight: 210,
     backgroundColor: '#18152B',
+  },
+  collectionCoverWrapperTablet: {
+    aspectRatio: 16 / 10,
+    maxHeight: 190,
   },
   collectionCoverImage: {
     width: '100%',

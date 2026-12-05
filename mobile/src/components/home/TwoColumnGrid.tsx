@@ -4,7 +4,6 @@ import {
   Text,
   TouchableOpacity,
   StyleSheet,
-  Dimensions,
 } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
@@ -12,12 +11,10 @@ import { Colors, Typography, Layout } from '../../constants';
 import { MediaCard } from '../../types';
 import { getTmdbImageUrl } from '../../utils/tmdbImages';
 import { DEVICE_PROFILE } from '../../utils/deviceTier';
+import { MAX_CONTENT_WIDTH, useResponsiveLayout } from '../../utils/responsive';
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const GRID_GAP = 12;
 const GRID_PADDING = Layout.screenPaddingH;
-const CARD_WIDTH = Math.floor((SCREEN_WIDTH - GRID_PADDING * 2 - GRID_GAP) / 2);
-const CARD_HEIGHT = Math.round(CARD_WIDTH / Layout.posterAspectRatio);
 
 interface TwoColumnGridProps {
   data: MediaCard[];
@@ -36,6 +33,12 @@ export const TwoColumnGrid = React.memo(function TwoColumnGrid({
   showMediaTypeTag = true,
   showYearTag = false,
 }: TwoColumnGridProps) {
+  const { contentWidth, gridColumns } = useResponsiveLayout();
+  const cardWidth = Math.floor(
+    (contentWidth - GRID_PADDING * 2 - GRID_GAP * (gridColumns - 1)) / gridColumns
+  );
+  const cardHeight = Math.round(cardWidth / Layout.posterAspectRatio);
+
   return (
     <View style={styles.container}>
       {/* Section Header */}
@@ -44,12 +47,14 @@ export const TwoColumnGrid = React.memo(function TwoColumnGrid({
         <Text style={styles.headerTitle}>{headerTitle}</Text>
       </View>
 
-      {/* 2-Column Flex Grid (avoids nested VirtualizedList overhead inside outer FlatList) */}
+      {/* Responsive Multi-Column Flex Grid (2 cols on phone, 3 on tablet, 4 on desktop) */}
       <View style={styles.gridContent}>
         {data.map((item) => (
           <GridCard
             key={item._id}
             item={item}
+            cardWidth={cardWidth}
+            cardHeight={cardHeight}
             onPressCard={onPressCard}
             showMediaTypeTag={showMediaTypeTag}
             showYearTag={showYearTag}
@@ -64,6 +69,8 @@ export const TwoColumnGrid = React.memo(function TwoColumnGrid({
 
 interface GridCardProps {
   item: MediaCard;
+  cardWidth: number;
+  cardHeight: number;
   onPressCard: (item: MediaCard) => void;
   showMediaTypeTag: boolean;
   showYearTag: boolean;
@@ -71,6 +78,8 @@ interface GridCardProps {
 
 const GridCard = React.memo(function GridCard({
   item,
+  cardWidth,
+  cardHeight,
   onPressCard,
   showMediaTypeTag,
   showYearTag,
@@ -95,7 +104,7 @@ const GridCard = React.memo(function GridCard({
 
   return (
     <TouchableOpacity
-      style={styles.card}
+      style={{ width: cardWidth }}
       onPress={() => onPressCard(item)}
       activeOpacity={0.85}
     >
@@ -104,14 +113,14 @@ const GridCard = React.memo(function GridCard({
         {posterUri ? (
           <Image
             source={{ uri: posterUri }}
-            style={styles.poster}
+            style={[styles.poster, { width: cardWidth, height: cardHeight }]}
             contentFit="cover"
             cachePolicy="memory-disk"
             recyclingKey={String(item.tmdbId)}
             transition={DEVICE_PROFILE.imageTransitionMs}
           />
         ) : (
-          <View style={[styles.poster, styles.posterPlaceholder]}>
+          <View style={[styles.poster, styles.posterPlaceholder, { width: cardWidth, height: cardHeight }]}>
             <Ionicons name="film-outline" size={28} color="#555" />
           </View>
         )}
@@ -133,6 +142,9 @@ const GridCard = React.memo(function GridCard({
 const styles = StyleSheet.create({
   container: {
     marginBottom: 24,
+    width: '100%',
+    maxWidth: MAX_CONTENT_WIDTH,
+    alignSelf: 'center',
   },
   header: {
     flexDirection: 'row',
@@ -150,12 +162,9 @@ const styles = StyleSheet.create({
   gridContent: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    justifyContent: 'space-between',
+    justifyContent: 'flex-start',
     paddingHorizontal: GRID_PADDING,
-    rowGap: GRID_GAP,
-  },
-  card: {
-    width: CARD_WIDTH,
+    gap: GRID_GAP,
   },
   posterWrapper: {
     borderRadius: 14,
@@ -163,8 +172,6 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   poster: {
-    width: CARD_WIDTH,
-    height: CARD_HEIGHT,
     backgroundColor: '#161324',
     borderRadius: 14,
   },

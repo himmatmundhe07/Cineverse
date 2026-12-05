@@ -7,7 +7,6 @@ import {
   FlatList,
   StyleSheet,
   ActivityIndicator,
-  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
@@ -20,6 +19,7 @@ import {
 } from '../../constants/discovery';
 import { accountService } from '../../services/accountService';
 import { getTmdbImageUrl } from '../../utils/tmdbImages';
+import { MAX_CONTENT_WIDTH, useResponsiveLayout } from '../../utils/responsive';
 import { BrowseTopBar } from './DirectoryViews';
 import { FilterBottomSheetModal } from './FilterBottomSheetModal';
 import { ExploreGridSkeleton } from './BrowseSkeletons';
@@ -118,8 +118,10 @@ export function ExploreGridView({
   routeKey,
   sectionTitle,
 }: ExploreGridViewProps) {
-  const { width } = useWindowDimensions();
-  const cardWidth = Math.floor((width - 28 - 12) / 2);
+  const { contentWidth, gridColumns } = useResponsiveLayout();
+  const cardWidth = Math.floor(
+    (contentWidth - 28 - 12 * (gridColumns - 1)) / gridColumns
+  );
 
   const buildMerged = useCallback(
     (): ExploreFilterState => ({
@@ -571,9 +573,10 @@ export function ExploreGridView({
         </View>
       ) : (
         <FlatList
+          key={`explore-cols-${gridColumns}`}
           ref={listRef}
           data={results}
-          numColumns={2}
+          numColumns={gridColumns}
           keyExtractor={(item, idx) =>
             `${item.mediaType || 'movie'}:${item.tmdbId}:${idx}`
           }
@@ -616,6 +619,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 10,
     paddingBottom: 2,
+    width: '100%',
+    maxWidth: MAX_CONTENT_WIDTH,
+    alignSelf: 'center',
   },
   contextHeading: {
     color: '#FFFFFF',
@@ -624,6 +630,9 @@ const styles = StyleSheet.create({
   },
   quickBarWrap: {
     paddingVertical: 12,
+    width: '100%',
+    maxWidth: MAX_CONTENT_WIDTH,
+    alignSelf: 'center',
   },
   quickBarContent: {
     paddingHorizontal: 14,
@@ -720,13 +729,17 @@ const styles = StyleSheet.create({
   gridContent: {
     paddingHorizontal: 14,
     paddingBottom: 32,
+    width: '100%',
+    maxWidth: MAX_CONTENT_WIDTH,
+    alignSelf: 'center',
   },
   columnWrap: {
-    justifyContent: 'space-between',
+    justifyContent: 'flex-start',
+    gap: 12,
     marginBottom: 18,
   },
   gridCard: {
-    width: '48.2%',
+    flexShrink: 0,
   },
   posterImg: {
     width: '100%',

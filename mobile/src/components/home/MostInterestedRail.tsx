@@ -13,6 +13,7 @@ import { Layout } from '../../constants';
 import { formatInterestedCount } from '../../utils/formatters';
 import { getTmdbImageUrl } from '../../utils/tmdbImages';
 import { DEVICE_PROFILE } from '../../utils/deviceTier';
+import { MAX_CONTENT_WIDTH } from '../../utils/responsive';
 import {
   MostInterestedItem,
   MostInterestedPeriod,
@@ -339,6 +340,9 @@ const HypeCard = React.memo<HypeCardProps>(({ item, rank, fullWidth = false, onP
 const styles = StyleSheet.create({
   container: {
     marginBottom: 24,
+    width: '100%',
+    maxWidth: MAX_CONTENT_WIDTH,
+    alignSelf: 'center',
   },
   header: {
     flexDirection: 'row',

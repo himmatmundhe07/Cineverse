@@ -7,7 +7,6 @@ import {
   ScrollView,
   ActivityIndicator,
   Linking,
-  Dimensions,
   TextInput,
   Share,
   Modal,
@@ -25,6 +24,7 @@ import { api } from '../../src/api/client';
 import { storage } from '../../src/utils/storage';
 import { getTmdbImageUrl } from '../../src/utils/tmdbImages';
 import { DEVICE_PROFILE } from '../../src/utils/deviceTier';
+import { MAX_CONTENT_WIDTH, useResponsiveLayout } from '../../src/utils/responsive';
 import { User } from '../../src/types/auth';
 import { useUserActivity } from '../../src/context/UserActivityContext';
 import { UserAvatar } from '../../src/components/common/UserAvatar';
@@ -35,8 +35,6 @@ import {
   formatRuntime,
   isUpcoming,
 } from '../../src/utils/formatters';
-
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 interface BookingProvider {
   name: string;
@@ -446,6 +444,11 @@ export default function MediaDetailScreen() {
   const type = resolvedMediaMeta.type;
 
   const insets = useSafeAreaInsets();
+  const { width, isTablet, isDesktop } = useResponsiveLayout();
+  const detailMaxWidth = Math.min(width, 1080);
+  const backdropHeight = isTablet
+    ? Math.min(440, Math.round(detailMaxWidth * 0.44))
+    : Math.max(250, Math.round(width * 0.62));
   const [movie, setMovie] = useState<MovieDetails | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -1195,7 +1198,7 @@ export default function MediaDetailScreen() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.avatarListContent}
           onScroll={(e) => setCastScrollX(e.nativeEvent.contentOffset.x)}
-          onContentSizeChange={(w) => setCastMaxScroll(Math.max(0, w - SCREEN_WIDTH))}
+          onContentSizeChange={(w) => setCastMaxScroll(Math.max(0, w - detailMaxWidth))}
           scrollEventThrottle={16}
         >
           {activeCast.map((actor) => (
@@ -1247,7 +1250,7 @@ export default function MediaDetailScreen() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.avatarListContent}
           onScroll={(e) => setCrewScrollX(e.nativeEvent.contentOffset.x)}
-          onContentSizeChange={(w) => setCrewMaxScroll(Math.max(0, w - SCREEN_WIDTH))}
+          onContentSizeChange={(w) => setCrewMaxScroll(Math.max(0, w - detailMaxWidth))}
           scrollEventThrottle={16}
         >
           {activeCrew.map((member, idx) => (
@@ -1349,7 +1352,7 @@ export default function MediaDetailScreen() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.seasonsListContent}
           onScroll={(e) => setSeasonScrollX(e.nativeEvent.contentOffset.x)}
-          onContentSizeChange={(w) => setSeasonMaxScroll(Math.max(0, w - SCREEN_WIDTH))}
+          onContentSizeChange={(w) => setSeasonMaxScroll(Math.max(0, w - detailMaxWidth))}
           scrollEventThrottle={16}
         >
           {sortedSeasons.map((season) => {
@@ -1749,7 +1752,12 @@ export default function MediaDetailScreen() {
   return (
     <View style={styles.container}>
       {/* ── Fixed Floating Top Bar: Back & Share ── */}
-      <View style={[styles.topFloatBar, { top: insets.top + 8 }]}>
+      <View
+        style={[
+          styles.topFloatBar,
+          { top: insets.top + 8, maxWidth: 1080, width: '100%', alignSelf: 'center', left: undefined, right: undefined, paddingHorizontal: isTablet ? 24 : 16 },
+        ]}
+      >
         <TouchableOpacity style={styles.iconCircleButton} onPress={() => router.back()} activeOpacity={0.8}>
           <Ionicons name="arrow-back" size={20} color="#FFFFFF" />
         </TouchableOpacity>
@@ -1772,13 +1780,21 @@ export default function MediaDetailScreen() {
         </View>
       ) : movie ? (
         <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+          <View style={styles.detailContentWrap}>
           {/* ── 1. Hero Backdrop with Lower-Right Dark Transparent Trailer Button (Non-overlapping) ── */}
-          <View style={styles.backdropContainer}>
+          <View
+            style={[
+              styles.backdropContainer,
+              { height: backdropHeight },
+              isDesktop && styles.backdropContainerDesktop,
+            ]}
+          >
             {backdropUri ? (
               <Image
                 source={{ uri: backdropUri }}
                 style={styles.backdropImage}
                 contentFit="cover"
+                contentPosition={{ top: '25%', left: '50%' }}
                 cachePolicy="memory-disk"
                 transition={150}
               />
@@ -1802,17 +1818,22 @@ export default function MediaDetailScreen() {
           </View>
 
           {/* ── 2 & 3. Poster Card & Header Info ── */}
-          <View style={styles.headerInfoSection}>
+          <View
+            style={[
+              styles.headerInfoSection,
+              isTablet && styles.headerInfoSectionTablet,
+            ]}
+          >
             {posterUri ? (
               <Image
                 source={{ uri: posterUri }}
-                style={styles.posterCard}
+                style={[styles.posterCard, isTablet && styles.posterCardTablet]}
                 contentFit="cover"
                 cachePolicy="memory-disk"
                 transition={150}
               />
             ) : (
-              <View style={[styles.posterCard, styles.backdropPlaceholder]}>
+              <View style={[styles.posterCard, isTablet && styles.posterCardTablet, styles.backdropPlaceholder]}>
                 <Ionicons name="film-outline" size={32} color="#666" />
               </View>
             )}
@@ -1826,7 +1847,7 @@ export default function MediaDetailScreen() {
               </Text>
 
               {/* Title */}
-              <Text style={styles.movieTitle}>{movie.title}</Text>
+              <Text style={[styles.movieTitle, isTablet && styles.movieTitleTablet]}>{movie.title}</Text>
 
               {/* 2x2 Details Grid: Directed By / Showrunner, Country, Language, Age Rating */}
               <View style={styles.gridDetails2x2}>
@@ -2632,6 +2653,7 @@ export default function MediaDetailScreen() {
       )}
 
           <View style={{ height: 40 }} />
+          </View>
         </ScrollView>
       ) : null}
 
@@ -2709,12 +2731,22 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingBottom: 40,
   },
+  detailContentWrap: {
+    width: '100%',
+    maxWidth: 1080,
+    alignSelf: 'center',
+  },
 
   // ── 1. Hero Backdrop & Trailer Pill ──
   backdropContainer: {
-    width: SCREEN_WIDTH,
+    width: '100%',
     height: 280,
     position: 'relative',
+  },
+  backdropContainerDesktop: {
+    borderBottomLeftRadius: 18,
+    borderBottomRightRadius: 18,
+    overflow: 'hidden',
   },
   backdropImage: {
     width: '100%',
@@ -2760,6 +2792,12 @@ const styles = StyleSheet.create({
     gap: 14,
     alignItems: 'flex-start',
   },
+  headerInfoSectionTablet: {
+    paddingHorizontal: 24,
+    marginTop: -44,
+    gap: 20,
+    zIndex: 12,
+  },
   posterCard: {
     width: 105,
     height: 155,
@@ -2767,6 +2805,11 @@ const styles = StyleSheet.create({
     backgroundColor: '#161423',
     borderWidth: 1.5,
     borderColor: '#2D2845',
+  },
+  posterCardTablet: {
+    width: 140,
+    height: 210,
+    borderRadius: 14,
   },
   titleColumn: {
     flex: 1,
@@ -2784,6 +2827,10 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     lineHeight: 25,
     marginBottom: 8,
+  },
+  movieTitleTablet: {
+    fontSize: 24,
+    lineHeight: 30,
   },
   gridDetails2x2: {
     flexDirection: 'row',

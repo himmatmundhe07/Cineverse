@@ -7,7 +7,6 @@ import {
   FlatList,
   ActivityIndicator,
   Modal,
-  Dimensions,
   StatusBar,
 } from 'react-native';
 import { Image } from 'expo-image';
@@ -16,6 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { api } from '../../src/api/client';
 import { getTmdbImageUrl } from '../../src/utils/tmdbImages';
 import { DEVICE_PROFILE } from '../../src/utils/deviceTier';
+import { MAX_CONTENT_WIDTH, useResponsiveLayout } from '../../src/utils/responsive';
 import { CalendarSkeleton } from '../../src/components/skeletons/ScreenSkeletons';
 import { AppHeader } from '../../src/components/ui/AppHeader';
 import {
@@ -24,8 +24,6 @@ import {
   NotificationsOverlay,
 } from '../../src/components/home/HeaderOverlays';
 import { fetchNotifications } from '../../src/services/notificationService';
-
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 type MainTab = 'released' | 'today' | 'upcoming';
 type ContentType = 'all' | 'movies' | 'shows';
@@ -83,23 +81,27 @@ function parseDateBadge(dateStr: string) {
 interface CalendarMediaCardProps {
   item: ScheduleItem;
   showInterest: boolean;
+  cardWidth: number;
+  posterHeight: number;
   onPress: (item: ScheduleItem) => void;
 }
 
 const CalendarMediaCard = React.memo(function CalendarMediaCard({
   item,
   showInterest,
+  cardWidth,
+  posterHeight,
   onPress,
 }: CalendarMediaCardProps) {
   const posterUrl = getTmdbImageUrl(item.posterPath, 'w342');
 
   return (
     <TouchableOpacity
-      style={styles.cardContainer}
+      style={[styles.cardContainer, { width: cardWidth }]}
       onPress={() => onPress(item)}
       activeOpacity={0.85}
     >
-      <View style={styles.posterWrapper}>
+      <View style={[styles.posterWrapper, { height: posterHeight }]}>
         {posterUrl ? (
           <Image
             source={{ uri: posterUrl }}
@@ -141,12 +143,16 @@ const CalendarMediaCard = React.memo(function CalendarMediaCard({
 interface CalendarDateGroupProps {
   group: ScheduleGroup;
   isUpcomingTab: boolean;
+  cardWidth: number;
+  posterHeight: number;
   onPressItem: (item: ScheduleItem) => void;
 }
 
 const CalendarDateGroup = React.memo(function CalendarDateGroup({
   group,
   isUpcomingTab,
+  cardWidth,
+  posterHeight,
   onPressItem,
 }: CalendarDateGroupProps) {
   const { weekday, day, month } = parseDateBadge(group.date);
@@ -160,7 +166,7 @@ const CalendarDateGroup = React.memo(function CalendarDateGroup({
         <Text style={styles.dateBadgeMonth}>{month}</Text>
       </View>
 
-      {/* Right 2-Column Content Grid */}
+      {/* Right Responsive Multi-Column Content Grid */}
       <View style={styles.groupContentColumn}>
         {group.items && group.items.length > 0 ? (
           <View style={styles.itemsGrid}>
@@ -169,6 +175,8 @@ const CalendarDateGroup = React.memo(function CalendarDateGroup({
                 key={`${item.mediaType}-${item.tmdbId}`}
                 item={item}
                 showInterest={isUpcomingTab}
+                cardWidth={cardWidth}
+                posterHeight={posterHeight}
                 onPress={onPressItem}
               />
             ))}
@@ -184,6 +192,13 @@ const CalendarDateGroup = React.memo(function CalendarDateGroup({
 });
 
 export default function CalendarTab() {
+  const { width, contentWidth } = useResponsiveLayout();
+  const calColumns = width >= 1080 ? 4 : width >= 680 ? 3 : 2;
+  const calCardWidth = Math.floor(
+    (contentWidth - 48 - 34 - 12 * (calColumns - 1)) / calColumns
+  );
+  const calPosterHeight = Math.round(calCardWidth * 1.48);
+
   // Navigation & Overlays
   const [activeOverlay, setActiveOverlay] = useState<'none' | 'menu' | 'explore' | 'notifications'>('none');
   const [unreadCount, setUnreadCount] = useState(0);
@@ -352,10 +367,12 @@ export default function CalendarTab() {
       <CalendarDateGroup
         group={group}
         isUpcomingTab={activeTab === 'upcoming'}
+        cardWidth={calCardWidth}
+        posterHeight={calPosterHeight}
         onPressItem={handlePressItem}
       />
     ),
-    [activeTab, handlePressItem]
+    [activeTab, calCardWidth, calPosterHeight, handlePressItem]
   );
 
   // Calendar bottom sheet component
@@ -770,6 +787,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#000000',
     borderBottomWidth: 1,
     borderBottomColor: '#1A1728',
+    width: '100%',
+    maxWidth: MAX_CONTENT_WIDTH,
+    alignSelf: 'center',
   },
   mainNavTab: {
     flex: 1,
@@ -808,6 +828,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 10,
     backgroundColor: '#07050E',
+    width: '100%',
+    maxWidth: MAX_CONTENT_WIDTH,
+    alignSelf: 'center',
   },
   filterPillsRow: {
     flexDirection: 'row',
@@ -870,6 +893,9 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderBottomWidth: 1,
     borderBottomColor: '#241F3B',
+    width: '100%',
+    maxWidth: MAX_CONTENT_WIDTH,
+    alignSelf: 'center',
   },
   selectedMonthBannerText: {
     color: '#C4B5FD',
@@ -881,6 +907,9 @@ const styles = StyleSheet.create({
   listContent: {
     paddingVertical: 14,
     paddingHorizontal: 12,
+    width: '100%',
+    maxWidth: MAX_CONTENT_WIDTH,
+    alignSelf: 'center',
   },
   groupContainer: {
     flexDirection: 'row',
@@ -921,12 +950,10 @@ const styles = StyleSheet.create({
 
   // Card Design
   cardContainer: {
-    width: (SCREEN_WIDTH - 48 - 34 - 12) / 2, // 2-column calculation
     marginBottom: 14,
   },
   posterWrapper: {
     width: '100%',
-    height: 200,
     borderRadius: 14,
     overflow: 'hidden',
     backgroundColor: '#161324',
@@ -1035,6 +1062,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingBottom: 36,
     paddingTop: 12,
+    width: '100%',
+    maxWidth: 480,
+    alignSelf: 'center',
   },
   modalGrabber: {
     width: 40,
@@ -1077,7 +1107,7 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   yearChip: {
-    width: (SCREEN_WIDTH - 40 - 20) / 3,
+    width: '31%',
     paddingVertical: 12,
     borderRadius: 24,
     backgroundColor: '#131021',
@@ -1105,7 +1135,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   monthChip: {
-    width: (SCREEN_WIDTH - 40 - 20) / 3,
+    width: '31%',
     paddingVertical: 14,
     borderRadius: 24,
     backgroundColor: '#131021',

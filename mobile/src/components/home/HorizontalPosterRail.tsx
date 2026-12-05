@@ -13,9 +13,10 @@ import { MediaCard } from '../../types';
 import { formatInterestedCount } from '../../utils/formatters';
 import { getTmdbImageUrl } from '../../utils/tmdbImages';
 import { DEVICE_PROFILE } from '../../utils/deviceTier';
+import { MAX_CONTENT_WIDTH, useResponsiveLayout } from '../../utils/responsive';
 
-const CARD_WIDTH = 120;
-const CARD_HEIGHT = CARD_WIDTH / Layout.posterAspectRatio; // 180
+const PHONE_CARD_WIDTH = 120;
+const TABLET_CARD_WIDTH = 148;
 
 interface HorizontalPosterRailProps {
   data: MediaCard[];
@@ -29,11 +30,15 @@ interface HorizontalPosterRailProps {
 
 const PosterRailCard = React.memo(function PosterRailCard({
   item,
+  cardWidth,
+  cardHeight,
   onPressCard,
   showHypeCount,
   showRating,
 }: {
   item: MediaCard;
+  cardWidth: number;
+  cardHeight: number;
   onPressCard: (item: MediaCard) => void;
   showHypeCount: boolean;
   showRating: boolean;
@@ -42,7 +47,7 @@ const PosterRailCard = React.memo(function PosterRailCard({
 
   return (
     <TouchableOpacity
-      style={styles.card}
+      style={{ width: cardWidth }}
       onPress={() => onPressCard(item)}
       activeOpacity={0.85}
     >
@@ -50,14 +55,14 @@ const PosterRailCard = React.memo(function PosterRailCard({
         {posterUri ? (
           <Image
             source={{ uri: posterUri }}
-            style={styles.poster}
+            style={[styles.poster, { width: cardWidth, height: cardHeight }]}
             contentFit="cover"
             cachePolicy="memory-disk"
             recyclingKey={String(item.tmdbId)}
             transition={DEVICE_PROFILE.imageTransitionMs}
           />
         ) : (
-          <View style={[styles.poster, styles.posterPlaceholder]}>
+          <View style={[styles.poster, styles.posterPlaceholder, { width: cardWidth, height: cardHeight }]}>
             <Ionicons name="film-outline" size={24} color="#666" />
           </View>
         )}
@@ -106,16 +111,22 @@ export const HorizontalPosterRail = React.memo(function HorizontalPosterRail({
   showRating = false,
   rightAction,
 }: HorizontalPosterRailProps) {
+  const { isTablet } = useResponsiveLayout();
+  const cardWidth = isTablet ? TABLET_CARD_WIDTH : PHONE_CARD_WIDTH;
+  const cardHeight = Math.round(cardWidth / Layout.posterAspectRatio);
+
   const renderItem = useCallback(
     ({ item }: { item: MediaCard }) => (
       <PosterRailCard
         item={item}
+        cardWidth={cardWidth}
+        cardHeight={cardHeight}
         onPressCard={onPressCard}
         showHypeCount={showHypeCount}
         showRating={showRating}
       />
     ),
-    [onPressCard, showHypeCount, showRating]
+    [cardWidth, cardHeight, onPressCard, showHypeCount, showRating]
   );
 
   const keyExtractor = useCallback((item: MediaCard) => item._id, []);
@@ -134,8 +145,8 @@ export const HorizontalPosterRail = React.memo(function HorizontalPosterRail({
         // Empty state: exactly 4 empty movie slots matching user requirement
         <View style={styles.emptyRow}>
           {[1, 2, 3, 4].map((slot) => (
-            <View key={slot} style={styles.emptySlotCard}>
-              <View style={styles.emptySlotPoster}>
+            <View key={slot} style={{ width: cardWidth }}>
+              <View style={[styles.emptySlotPoster, { width: cardWidth, height: cardHeight }]}>
                 <Ionicons name="film-outline" size={24} color="#45415C" />
                 <Text style={styles.emptySlotText}>Slot {slot}</Text>
               </View>
@@ -179,6 +190,9 @@ function getIndustryShort(industry: string): string {
 const styles = StyleSheet.create({
   container: {
     marginBottom: Layout.spacing.xl,
+    width: '100%',
+    maxWidth: MAX_CONTENT_WIDTH,
+    alignSelf: 'center',
   },
   header: {
     flexDirection: 'row',
@@ -202,9 +216,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: Layout.screenPaddingH,
     gap: Layout.spacing.md,
   },
-  card: {
-    width: CARD_WIDTH,
-  },
   posterWrapper: {
     borderRadius: Layout.radius.lg,
     overflow: 'hidden',
@@ -212,8 +223,6 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   poster: {
-    width: CARD_WIDTH,
-    height: CARD_HEIGHT,
     backgroundColor: '#161324',
   },
   posterPlaceholder: {
@@ -264,12 +273,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: Layout.screenPaddingH,
     gap: Layout.spacing.md,
   },
-  emptySlotCard: {
-    width: CARD_WIDTH,
-  },
   emptySlotPoster: {
-    width: CARD_WIDTH,
-    height: CARD_HEIGHT,
     backgroundColor: '#100D1C',
     borderRadius: Layout.radius.lg,
     borderWidth: 1,

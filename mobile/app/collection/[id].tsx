@@ -6,7 +6,6 @@ import {
   StyleSheet,
   FlatList,
   Alert,
-  Dimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -15,14 +14,17 @@ import { Ionicons } from '@expo/vector-icons';
 import { accountService } from '../../src/services/accountService';
 import { useUserActivity } from '../../src/context/UserActivityContext';
 import { getTmdbImageUrl } from '../../src/utils/tmdbImages';
+import { MAX_CONTENT_WIDTH, useResponsiveLayout } from '../../src/utils/responsive';
 import { UserAvatar } from '../../src/components/common/UserAvatar';
 import { storage } from '../../src/utils/storage';
 import { CollectionDetailSkeleton } from '../../src/components/skeletons/ScreenSkeletons';
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const CARD_WIDTH = (SCREEN_WIDTH - 44) / 2;
-
 export default function CollectionDetailScreen() {
+  const { contentWidth, gridColumns } = useResponsiveLayout();
+  const cardWidth = Math.floor(
+    (contentWidth - 32 - 12 * (gridColumns - 1)) / gridColumns
+  );
+  const posterHeight = Math.round(cardWidth * 1.48);
   const { id } = useLocalSearchParams<{ id?: string }>();
   const collectionId = String(id || '').trim();
   const { toggleSaveCollection } = useUserActivity();
@@ -202,8 +204,9 @@ export default function CollectionDetailScreen() {
       </View>
 
       <FlatList
+        key={`col-items-${gridColumns}`}
         data={items}
-        numColumns={2}
+        numColumns={gridColumns}
         keyExtractor={(item: any, idx) => `${item.mediaType}:${item.tmdbId}:${idx}`}
         ListHeaderComponent={renderHeader}
         columnWrapperStyle={styles.gridRow}
@@ -218,7 +221,7 @@ export default function CollectionDetailScreen() {
           const posterUrl = getTmdbImageUrl(item.posterPath, 'w342');
           return (
             <TouchableOpacity
-              style={styles.gridCard}
+              style={{ width: cardWidth }}
               onPress={() =>
                 router.push(`/media/${item.tmdbId}?type=${item.mediaType || 'movie'}`)
               }
@@ -227,13 +230,13 @@ export default function CollectionDetailScreen() {
               {posterUrl ? (
                 <Image
                   source={{ uri: posterUrl }}
-                  style={styles.gridPoster}
+                  style={[styles.gridPoster, { width: cardWidth, height: posterHeight }]}
                   contentFit="cover"
                   cachePolicy="memory-disk"
                   transition={150}
                 />
               ) : (
-                <View style={[styles.gridPoster, styles.posterPlaceholder]}>
+                <View style={[styles.gridPoster, styles.posterPlaceholder, { width: cardWidth, height: posterHeight }]}>
                   <Ionicons name="film-outline" size={28} color="#555" />
                 </View>
               )}
@@ -261,6 +264,9 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderBottomWidth: 1,
     borderBottomColor: '#181822',
+    width: '100%',
+    maxWidth: MAX_CONTENT_WIDTH,
+    alignSelf: 'center',
   },
   iconBtn: {
     width: 38,
@@ -290,7 +296,12 @@ const styles = StyleSheet.create({
     borderRadius: 18,
   },
   retryText: { color: '#FFFFFF', fontWeight: '700', fontSize: 13 },
-  listContent: { paddingBottom: 32 },
+  listContent: {
+    paddingBottom: 32,
+    width: '100%',
+    maxWidth: MAX_CONTENT_WIDTH,
+    alignSelf: 'center',
+  },
   metaHeader: { padding: 16 },
   coverBanner: {
     width: '100%',
@@ -342,10 +353,7 @@ const styles = StyleSheet.create({
   },
   saveBtnText: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '700' },
   gridRow: { paddingHorizontal: 16, gap: 12, marginBottom: 14 },
-  gridCard: { width: CARD_WIDTH },
   gridPoster: {
-    width: CARD_WIDTH,
-    height: CARD_WIDTH * 1.48,
     borderRadius: 12,
     backgroundColor: '#161324',
   },

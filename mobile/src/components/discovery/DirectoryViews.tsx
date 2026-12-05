@@ -23,6 +23,7 @@ import {
 } from '../../constants/discovery';
 import { accountService, FranchiseItem } from '../../services/accountService';
 import { getTmdbImageUrl } from '../../utils/tmdbImages';
+import { MAX_CONTENT_WIDTH, useResponsiveLayout } from '../../utils/responsive';
 import { FranchiseSkeleton } from './BrowseSkeletons';
 
 // Shared Top Bar for Browse screens: symmetric Back + full centered Logo + Search
@@ -215,11 +216,13 @@ export function GenresDirectoryView() {
   );
 }
 
-// ── 3. Countries Directory (2-col flag grid cards, Screenshot 7) ─────────
+// ── 3. Countries Directory (Responsive flag grid cards) ─────────
 export function CountriesDirectoryView() {
   const [filterText, setFilterText] = useState('');
-  const { width } = useWindowDimensions();
-  const cardWidth = Math.floor((width - 32 - 12) / 2);
+  const { contentWidth, directoryColumns } = useResponsiveLayout();
+  const cardWidth = Math.floor(
+    (contentWidth - 32 - 12 * (directoryColumns - 1)) / directoryColumns
+  );
 
   const items = useMemo(() => {
     const q = filterText.trim().toLowerCase();
@@ -266,8 +269,9 @@ export function CountriesDirectoryView() {
         </View>
       ) : (
         <FlatList
+          key={`countries-cols-${directoryColumns}`}
           data={items}
-          numColumns={2}
+          numColumns={directoryColumns}
           keyExtractor={(c) => c.code}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
@@ -631,13 +635,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 16,
     paddingBottom: 12,
+    width: '100%',
+    maxWidth: MAX_CONTENT_WIDTH,
+    alignSelf: 'center',
   },
   countryGridContent: {
     paddingHorizontal: 16,
     paddingBottom: 36,
+    width: '100%',
+    maxWidth: MAX_CONTENT_WIDTH,
+    alignSelf: 'center',
   },
   countryColumnWrap: {
-    justifyContent: 'space-between',
+    justifyContent: 'flex-start',
+    gap: 12,
     marginBottom: 12,
   },
   countryCard: {
