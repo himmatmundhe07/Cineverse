@@ -107,7 +107,14 @@ app.use((req, res, next) => {
   next();
 });
 
-// Health check endpoint
+// Root & Health check endpoints (handles Render HEAD / GET health probes immediately)
+app.get('/', (req, res) => {
+  res.json({
+    status: 'online',
+    app: 'Cineverse API',
+  });
+});
+
 app.get('/api/health', (req, res) => {
   res.json({
     status: 'online',
@@ -117,9 +124,9 @@ app.get('/api/health', (req, res) => {
   });
 });
 
-// Block direct browser address-bar navigation to API routes (allows /api/health, mobile fetch, and allowed CORS fetch)
+// Block direct browser address-bar navigation to API routes (allows /, /api/health, mobile fetch, and allowed CORS fetch)
 app.use((req, res, next) => {
-  if (req.path === '/api/health') return next();
+  if (req.path === '/' || req.path === '/api/health') return next();
   if (req.headers['sec-fetch-mode'] === 'navigate') {
     return res.status(403).json({
       success: false,
@@ -131,7 +138,7 @@ app.use((req, res, next) => {
 
 // Database connection readiness check middleware (prevents 10-second request buffering timeouts)
 app.use((req, res, next) => {
-  if (req.path === '/api/health') return next();
+  if (req.path === '/' || req.path === '/api/health') return next();
   if (mongoose.connection.readyState !== 1) {
     return res.status(503).json({
       success: false,
