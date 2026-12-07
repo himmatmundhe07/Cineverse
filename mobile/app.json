@@ -4,7 +4,7 @@
     "slug": "cineverse",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/Cineverse Film Reel Logo.png",
+    "icon": "./assets/Cineverse Rainbow Beam Icon.png",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#0B0B0F",
     "scheme": "cineverse",
@@ -15,8 +15,8 @@
     "android": {
       "package": "com.cineverse.app",
       "adaptiveIcon": {
-        "backgroundColor": "#0B0B0F",
-        "foregroundImage": "./assets/Cineverse Film Reel Logo.png"
+        "backgroundColor": "#000000",
+        "foregroundImage": "./assets/Cineverse Rainbow Beam Icon.png"
       }
     },
     "web": {
@@ -45,9 +45,9 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/Cineverse Film Reel Logo.png",
+          "image": "./assets/Cineverse Rainbow Beam Icon.png",
           "resizeMode": "contain",
-          "backgroundColor": "#0B0B0F",
+          "backgroundColor": "#000000",
           "imageWidth": 200
         }
       ]
