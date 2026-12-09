@@ -16,7 +16,7 @@
       "package": "com.cineverse.app",
       "adaptiveIcon": {
         "backgroundColor": "#000000",
-        "foregroundImage": "./assets/Cineverse Rainbow Beam Icon.png"
+        "foregroundImage": "./assets/Cineverse Rainbow Beam Adaptive Icon.png"
       }
     },
     "web": {
@@ -45,10 +45,10 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/Cineverse Rainbow Beam Icon.png",
+          "image": "./assets/Cineverse Rainbow Beam Adaptive Icon.png",
           "resizeMode": "contain",
           "backgroundColor": "#000000",
-          "imageWidth": 200
+          "imageWidth": 220
         }
       ]
     ],

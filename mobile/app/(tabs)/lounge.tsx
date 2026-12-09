@@ -1,13 +1,60 @@
-import React from 'react';
+import React, { useState, useCallback } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { Colors } from '../../src/constants';
+import { AppHeader } from '../../src/components/ui/AppHeader';
+import {
+  MenuOverlay,
+  BrowseByOverlay,
+  NotificationsOverlay,
+} from '../../src/components/home/HeaderOverlays';
+import { fetchNotifications } from '../../src/services/notificationService';
 
 export default function LoungeTab() {
+  const [activeOverlay, setActiveOverlay] = useState<'none' | 'menu' | 'explore' | 'notifications'>('none');
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchNotifications('all')
+        .then((res) => setUnreadCount(res.unreadCount || 0))
+        .catch(() => {});
+    }, [])
+  );
+
   return (
-    <SafeAreaView style={styles.container}>
+    <View style={styles.container}>
+      <AppHeader
+        onSearchPress={() => router.push('/search')}
+        onNotificationsPress={() =>
+          setActiveOverlay(activeOverlay === 'notifications' ? 'none' : 'notifications')
+        }
+        onExplorePress={() =>
+          setActiveOverlay(activeOverlay === 'explore' ? 'none' : 'explore')
+        }
+        onMorePress={() =>
+          setActiveOverlay(activeOverlay === 'menu' ? 'none' : 'menu')
+        }
+        onLogoPress={() => {
+          setActiveOverlay('none');
+          router.replace('/(tabs)');
+        }}
+        unreadNotifications={activeOverlay === 'notifications' ? 0 : unreadCount}
+        activeOverlay={activeOverlay}
+      />
+
+      {activeOverlay === 'menu' && (
+        <MenuOverlay onClose={() => setActiveOverlay('none')} />
+      )}
+      {activeOverlay === 'explore' && (
+        <BrowseByOverlay onClose={() => setActiveOverlay('none')} />
+      )}
+      {activeOverlay === 'notifications' && (
+        <NotificationsOverlay onClose={() => setActiveOverlay('none')} />
+      )}
+
+      {activeOverlay === 'none' && (
       <View style={styles.center}>
         <View style={styles.iconCircle}>
           <Ionicons name="cafe-outline" size={38} color="#A78BFA" />
@@ -45,7 +92,8 @@ export default function LoungeTab() {
           </TouchableOpacity>
         </View>
       </View>
-    </SafeAreaView>
+      )}
+    </View>
   );
 }
 

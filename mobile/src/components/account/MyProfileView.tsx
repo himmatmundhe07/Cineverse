@@ -27,6 +27,7 @@ import { ReviewsListView } from './ReviewsListView';
 import { UserAvatar } from '../common/UserAvatar';
 import { ReviewCalendarView } from './ReviewCalendarView';
 import { getTmdbImageUrl } from '../../utils/tmdbImages';
+import { MAX_CONTENT_WIDTH } from '../../utils/responsive';
 import { ProfileSkeleton } from '../skeletons/ScreenSkeletons';
 
 interface MyProfileViewProps {
@@ -153,39 +154,6 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
 
   return (
     <View style={styles.container}>
-      {/* Top Header */}
-      <View style={styles.header}>
-        <Image
-          source={require('../../../assets/cineverse_rainbow_logo_transparent_8k.png')}
-          style={styles.logo}
-          contentFit="contain"
-          cachePolicy="memory-disk"
-        />
-        <View style={styles.headerRight}>
-          <TouchableOpacity
-            style={styles.iconBtn}
-            onPress={() => router.push('/search')}
-            activeOpacity={0.7}
-          >
-            <Ionicons name="search" size={19} color="#FFFFFF" />
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.iconBtn}
-            onPress={() => router.push('/notifications')}
-            activeOpacity={0.7}
-          >
-            <Ionicons name="notifications-outline" size={19} color="#FFFFFF" />
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.iconBtn}
-            onPress={onOpenSettings}
-            activeOpacity={0.7}
-          >
-            <Ionicons name="settings-outline" size={19} color="#FFFFFF" />
-          </TouchableOpacity>
-        </View>
-      </View>
-
       {isLoading && !stats && reviews.length === 0 ? (
         <ProfileSkeleton variant="self" />
       ) : (
@@ -310,6 +278,15 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
                     <Text style={styles.secondaryActionText}>Contributions</Text>
                   </TouchableOpacity>
                 ) : null}
+
+                <TouchableOpacity
+                  style={styles.settingsActionBtn}
+                  onPress={onOpenSettings}
+                  activeOpacity={0.8}
+                  accessibilityLabel="Settings"
+                >
+                  <Ionicons name="settings-outline" size={18} color="#C4B5FD" />
+                </TouchableOpacity>
               </View>
             </LinearGradient>
 
@@ -508,36 +485,11 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#0B0B0F',
   },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 11,
-    borderBottomWidth: 1,
-    borderBottomColor: '#171526',
-    backgroundColor: '#0B0B0F',
-  },
-  logo: {
-    width: 122,
-    height: 34,
-  },
-  headerRight: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  iconBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#161423',
-    borderWidth: 1,
-    borderColor: '#25213B',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   scrollContent: {
     paddingBottom: 40,
+    width: '100%',
+    maxWidth: MAX_CONTENT_WIDTH,
+    alignSelf: 'center',
   },
   loadingBox: {
     paddingTop: 90,
@@ -722,6 +674,16 @@ const styles = StyleSheet.create({
     color: '#C4B5FD',
     fontSize: 13.5,
     fontWeight: '700',
+  },
+  settingsActionBtn: {
+    width: 44,
+    height: 44,
+    backgroundColor: '#161326',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#2B2545',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 
   // Interested In
