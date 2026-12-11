@@ -1,35 +1,30 @@
-PROPRIETARY & CONFIDENTIAL SOFTWARE LICENSE
+PROPRIETARY SOURCE-AVAILABLE LICENSE (NON-COMMERCIAL & NO REDISTRIBUTION)
 
 Copyright (c) 2026 Himmat Mundhe (Cineverse). All Rights Reserved.
 
 1. OWNERSHIP & INTELLECTUAL PROPERTY
 This repository, including all source code, backend services, mobile UI/UX
 components, custom logos, icons, splash animations, and architecture ("Software"),
-is the exclusive proprietary intellectual property of Himmat Mundhe.
+is the proprietary intellectual property of Himmat Mundhe.
 
-2. PERMITTED INSPECTION ONLY
-Viewing the source code in this repository is permitted strictly for personal
-educational reference and portfolio/project evaluation. No license or ownership
-rights are granted to use, copy, modify, merge, publish, distribute, sublicense,
-or sell copies of the Software.
+2. PERMITTED CLONING, FORKING & LOCAL EVALUATION
+You are permitted to clone, fork, run locally, and study this repository for
+personal learning, educational reference, and portfolio evaluation, provided
+that original copyright and attribution notices are retained.
 
-3. STRICT PROHIBITIONS
-Unless expressly authorized in writing by the copyright owner, you are strictly
-prohibited from:
-  a) Commercial Use: Using, deploying, hosting, monetizing, sublicensing, or
-     repackaging any part of the Software for any commercial venture, client
-     project, paid template, or SaaS/mobile product.
-  b) Cloning, Forking & Redistribution: Mirroring, republishing, or claiming
-     authorship of this repository or derivative works, in whole or in part.
-  c) App Store Publishing: Submitting or distributing any build or derivative
-     of this Software to Google Play Store, Apple App Store, F-Droid, or any
-     other software marketplace.
+3. STRICT RESTRICTIONS (NO COMMERCIAL USE OR STORE PUBLISHING)
+Unless expressly authorized in writing by the copyright owner, you may NOT:
+  a) Commercial Use: Use, deploy, host, monetize, sublicense, sell, or
+     repackage this codebase, either in whole or in part, for any commercial
+     venture, client project, paid template, or commercial SaaS/mobile service.
+  b) App Store Publishing: Submit, publish, or distribute compiled builds or
+     reskinned versions of this Software to Google Play Store, Apple App Store,
+     F-Droid, or any public/commercial app marketplace.
+  c) Misrepresentation: Claim original authorship of Cineverse or its assets.
 
-4. ENFORCEMENT & DISCLAIMER
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND. Unauthorized
-duplication, commercial exploitation, or copyright infringement will result in
-DMCA takedown requests and appropriate legal action under applicable copyright
-and intellectual property laws.
+4. DISCLAIMER
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED.
 
-For licensing inquiries or written permission, contact: Himmat Mundhe
-(https://github.com/himmatmundhe07/Cineverse).
+For commercial licensing inquiries or written permissions, contact:
+Himmat Mundhe (https://github.com/himmatmundhe07/Cineverse).

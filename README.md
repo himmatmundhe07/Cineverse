@@ -6,7 +6,7 @@
 
   <p align="center">
     <strong>Discover · Rate · Connect</strong><br />
-    A full-stack entertainment discovery and social tracking platform inspired by <strong>Moctale</strong>, crafted with React Native (Expo SDK 58), Node.js, Express, MongoDB Atlas, and TMDB.
+    A full-stack entertainment discovery and social tracking platform crafted with React Native (Expo SDK 58), Node.js, Express, MongoDB Atlas, and TMDB — built for Indian &amp; global cinema, OTT spotlights, spoiler-safe reviews, and budget Android performance.
   </p>
 
   <p align="center">
@@ -17,8 +17,6 @@
     <a href="#-tech-stack--architecture"><img src="https://img.shields.io/badge/Node.js-Express%204-339933?style=for-the-badge&logo=nodedotjs&logoColor=white" alt="Node.js Express" /></a>
     <a href="#-tech-stack--architecture"><img src="https://img.shields.io/badge/MongoDB-Atlas-47A248?style=for-the-badge&logo=mongodb&logoColor=white" alt="MongoDB Atlas" /></a>
     <a href="#-what-problems-it-solves"><img src="https://img.shields.io/badge/Email-Resend%20HTTPS-000000?style=for-the-badge&logo=resend&logoColor=white" alt="Resend HTTPS Email" /></a>
-    <a href="#-strict-intellectual-property-anti-cloning--commercial-use-notice"><img src="https://img.shields.io/badge/License-Proprietary%20%2F%20All%20Rights%20Reserved-E07878?style=for-the-badge" alt="Proprietary License" /></a>
-    <a href="#-strict-intellectual-property-anti-cloning--commercial-use-notice"><img src="https://img.shields.io/badge/Commercial%20Use-Strictly%20Prohibited-D32F2F?style=for-the-badge" alt="No Commercial Use" /></a>
   </p>
 
   <p align="center">
@@ -38,13 +36,11 @@
 
 ## 🌟 Overview & Philosophy
 
-**Cineverse** is inspired by **Moctale** and built around a clear goal: **finding what to watch next and sharing real opinions should feel social, spoiler-safe, and fast.**
-
-Entertainment fans constantly bounce between static catalog sites, streaming apps, and review threads just to figure out what is trending, where it streams in India, or whether a movie is actually worth their weekend. Cineverse brings all of it into one responsive app:
+Entertainment fans constantly bounce between static catalog sites, streaming apps, ticketing portals, and review threads just to figure out what is trending, where it streams in India, or whether a movie is actually worth their weekend. **Cineverse** brings everything into one clean, spoiler-safe companion:
 
 1. **Unified Cinema & OTT Discovery**: Track theatrical releases, upcoming drops, **BookMyShow / District** ticket links, and weekly spotlights across **Netflix, JioHotstar, Prime Video, Crunchyroll, and Sony LIV**.
 2. **Spoiler-Safe Social Opinions**: Rate titles using clear verdicts (*Skip It*, *Timepass*, *Go For It*, *Perfection*), inspect the SVG **Community Sentiment Gauge**, mask spoilers, and browse friends' collections.
-3. **Built for Real Devices & Cloud Tiers**: Engineered with multi-layer caching, aggregated `ETag` responses, HTTPS email OTP delivery (`cineverseapp.cv`), and automatic low-end Android adaptation.
+3. **Engineered for Real Networks & Devices**: Built with an India-first *Talk Of The Town* buzz ranking engine, TMDB DNS hijack bypass, multi-layer caching, `ETag` `304` responses, HTTPS email OTP delivery (`cineverseapp.cv`), and automatic low-end Android adaptation.
 
 ---
 
@@ -148,9 +144,9 @@ All screenshots below are captured directly from real Android device testing.
 
 | Feature | What It Does | How It Helps You |
 | :--- | :--- | :--- |
-| **🔥 Talk Of The Town & Most Interested** | Ranks titles every 6 hours using weighted buzz (`views`, `likes`, `comments`, `interests`, `watchlist`) and tracks upcoming hype by timeframe. | Instantly see what people are genuinely excited about without scrolling endless generic lists. |
+| **🔥 Talk Of The Town & Most Interested** | Ranks titles every 6 hours using a 5-dimension velocity & freshness pipeline and tracks upcoming hype by timeframe. | Instantly see what people are genuinely excited about without scrolling endless generic lists. |
 | **📺 Streaming & Ticket Spotlights** | Curates weekly platform rails for Netflix, JioHotstar, Prime Video, Crunchyroll, Sony LIV, plus BookMyShow & District ticketing. | Stop checking five different apps just to find where a movie is streaming or playing nearby. |
-| **🎯 Verdict Gauge & Spoiler Reviews** | Replaces vague 10-star clutter with 4 clear verdicts (*Skip It*, *Timepass*, *Go For It*, *Perfection*), SVG sentiment meter, and spoiler toggles. | Get an honest consensus in one glance without getting plot twists spoiled. |
+| **🎯 Verdict Gauge & Spoiler Reviews** | Replaces vague star clutter with 4 clear verdicts (*Skip It*, *Timepass*, *Go For It*, *Perfection*), SVG sentiment meter, and spoiler toggles. | Get an honest consensus in one glance without getting plot twists spoiled. |
 | **📅 Theatrical & OTT Calendar** | Splits *Released*, *Today*, and *Upcoming* drops with *In Theatres* / *On OTT* filters and release alerts. | Never miss a theatrical premiere or OTT drop date for movies you marked Interested. |
 | **📚 Synchronized Personal Library** | Manages custom Collections (public/private + saved), Watch Later priorities (`ASAP`, `Weekend`, `Someday`), and Watch History. | Keep every watchlist, binge queue, and custom marathon list synced across screens. |
 | **🔎 4-Way Global Search** | Searches Content, Custom Collections, Cast & Crew, and Users from one unified bar with recent history. | Jump straight to a director's filmography, a friend's profile, or a curated list in seconds. |
@@ -180,9 +176,16 @@ flowchart LR
 ## 🧩 What Problems It Solves
 
 <details>
-<summary><strong>⚙️ Expand Engineering Deep Dive (Cold Starts, Caching, Cloud SMTP, Device Tiers &amp; Responsive Layouts)</strong></summary>
+<summary><strong>⚙️ Expand Engineering Deep Dive (Talk Of The Town Engine, Cold Starts, ISP DNS Bypass, Cloud SMTP &amp; Device Tiers)</strong></summary>
 
-### 1. Cold-Start Waterfalls on Free-Tier Cloud Hosting (`512 MB` RAM)
+### 1. Talk Of The Town Engineering (Why Raw Trending Feeds Fail)
+Generic "Trending" endpoints get dominated by Hollywood blockbusters and long-running daily TV soaps, drowning out regional Indian cinema, new web series, and sudden breakout buzz. [talkOfTheTownService.js](server/src/services/talkOfTheTownService.js) solves this with a balanced multi-stage ranking pipeline:
+- **5-Dimension Scoring Formula:** Blends normalized `Popularity (0.25)` + `24h Velocity (0.25)` from MongoDB `PopularitySnapshot` deltas + `Sustained Momentum (0.20)` + `Freshness & Trailer Catalyst (0.15)` (+25 bonus decaying over 14 days) + `Bayesian Reception (0.15)`, with a dedicated `0.45 / 0.40 / 0.15` cold-start mode and a velocity-aware penalty for poorly rated titles (`< 5.0` with `> 200` votes).
+- **Daily Soap & Talk Show Filter (`isDailyTvSerial`):** Disqualifies TMDB Soap/Reality/Talk/News genres (`10766`, `10767`, `10764`, `10763`), serials exceeding `50` total episodes or `18` episodes/season, and broadcast soap networks (`Star Plus`, `Colors`, `Zee TV`, `Sony SAB`, etc.).
+- **India-First Industry Buckets & Slot Quotas:** Classifies candidates into `bollywood`, `south_indian`, `regional_indian`, `hollywood_western`, and `global_other` with tailored `popMax` baselines (`120` / `60` / `600` / `250`), slices 4 enrichment sectors (`Indian Movies`, `Indian TV`, `Global Movies`, `Global TV`), and caps non-Indian titles at `4/10` (`max 3` web series with `max 1` non-Indian, and `1` entry per franchise `collectionId`).
+- **Safe Boot Guard & Memory-Safe Cache:** Loads persisted `TalkOfTownResult` from MongoDB at startup (avoiding heavy ingestion spikes on cold boots) and stores results in a 6-hour `NodeCache` with `useClones: false` so Mongoose documents never throw clone errors.
+
+### 2. Cold-Start Waterfalls on Free-Tier Cloud Hosting (`512 MB` RAM)
 Free Render instances spin down after inactivity, causing naive parallel mobile startup requests to fail on short timeouts or spike server memory.
 - **Smart Early-Exit Splash + `0ms` Wake-Up:** [app/_layout.tsx](mobile/app/_layout.tsx) fires a `55s`-timeout `GET /api/health` wake-up request immediately on launch while reading any cached `AsyncStorage` snapshot, dismissing the splash after a `1.8s` branding window once ready (hard-capped at `7.5s`).
 - **Single Aggregated Home Endpoint:** `GET /api/discover/home` batches *Most Interested*, *Talk of the Town*, *Editor's Pick*, *Weekly OTT Spotlights*, and unread notification count in parallel (`Promise.allSettled`), trims payloads to slim card fields, applies built-in `zlib` gzip (`> 1 KB`), and returns SHA-1 **`ETag` (`304 Not Modified`)** when unchanged.
@@ -201,12 +204,17 @@ flowchart LR
     H --> J["Gzipped Slim JSON -> AsyncStorage"]
 ```
 
-### 2. Blocked Outbound SMTP Ports on Cloud Hosts
+### 3. Indian ISP TMDB DNS Hijacking & Redundant Spotlight Repeats
+Some Indian ISPs hijack or block DNS resolution for `api.themoviedb.org`, while multi-user bursts and weekly spotlights can trigger thundering-herd fetches or repeat titles across OTT rows.
+- **Resilient TMDB Transport & 2-Layer Caching:** [tmdbService.js](server/src/services/tmdbService.js) intercepts `api.themoviedb.org` DNS lookups to verified CloudFront edge IPs, deduplicates concurrent identical requests (`deduplicateRequest`), caps Layer-1 RAM `NodeCache` (`maxKeys: 400`, `checkperiod: 120`, oldest-key eviction to prevent `ECACHEFULL`), backs misses with MongoDB TTL collections, and tracks `OttFeaturedHistory` so weekly Netflix / JioHotstar / Prime / Crunchyroll / Sony LIV rails never repeat the same titles.
+
+### 4. Blocked Outbound SMTP Ports on Cloud Hosts
 Render free tier blocks outbound SMTP ports (`25`, `465`, `587`), causing `nodemailer` Gmail connections to hang.
 - [emailService.js](server/src/services/emailService.js) delivers styled HTML **Signup OTP**, **Password Reset**, and **Welcome** emails over HTTPS (`443`) using **Resend** (with **Brevo** fallback) from `Cineverse <noreply@cineverseapp.cv>`, keeping `nodemailer` strictly as a local development fallback.
 
-### 3. Low-End Android Stutter vs. High-DPI Image Clarity
-[deviceTier.ts](mobile/src/utils/deviceTier.ts) computes `DEVICE_PROFILE` once via `expo-device`:
+### 5. Low-End Android Stutter vs. High-DPI Image Clarity
+Decoding `1080p` splash videos and oversized images crashes or stutters 2–3 GB Android phones, while initial full-screen spinners create jarring layout shifts.
+- [deviceTier.ts](mobile/src/utils/deviceTier.ts) computes `DEVICE_PROFILE` once via `expo-device`, while layout-matched single-loop skeletons ([ScreenSkeletons.tsx](mobile/src/components/skeletons/ScreenSkeletons.tsx)) mirror real screen geometry:
 
 | Capability | Low-End Android (`<= 3.5 GB` RAM or `<= 2019`) | Standard / Flagship Devices |
 | --- | --- | --- |
@@ -215,8 +223,9 @@ Render free tier blocks outbound SMTP ports (`25`, `465`, `587`), causing `nodem
 | **Splash Reveal** | Static dark logo reveal (`1200ms`, zero MP4 decoder RAM spike) | `1080p` MP4 reveal video |
 | **FlatList Window / Image Fade** | `windowSize={3}` / `0ms` instant paint | `windowSize={5}` / `150ms` smooth fade |
 
-### 4. Tablet & Desktop Layout Scaling
-[responsive.ts](mobile/src/utils/responsive.ts) uses live `useWindowDimensions()` hooks to adapt poster grids (`2` phone / `3` tablet / `4` desktop), scale Collection cards (`1` / `2` / `3` columns), center all screens within `1140px`, and dynamically size the Movie/TV hero backdrop and overlapping poster.
+### 6. Fair Community Rankings (Preventing Single-Vote Manipulation)
+A single `100%` review could otherwise push an obscure movie straight to #1 on *Top 100* or *Monthly Ranking*.
+- [discoveryService.js](server/src/services/discoveryService.js) scores community reviews using `computeBayesianMeterRanking` (`m = 5`, `neutralBaseline = 65`) across weighted verdict tiers (`Perfection: 100`, `Go For It: 82`, `Timepass: 52`, `Skip: 15`), marking `< 3` review titles as provisional so leaders reflect real consensus.
 
 </details>
 
@@ -244,7 +253,7 @@ Render free tier blocks outbound SMTP ports (`25`, `465`, `587`), causing `nodem
 
 | Layer | Technology | Details |
 | --- | --- | --- |
-| **Mobile Framework** | `React Native 0.88.1` & `React 19.3.0` | Cross-platform UI with phone, tablet, and desktop responsiveness |
+| **Mobile Framework** | `React Native 0.88.1` & `React 19.3.0` | Cross-platform UI across Android, iOS, and responsive layouts |
 | **Runtime & Routing** | `Expo SDK 58` & `Expo Router` | Typed file-based navigation with nested stacks, tabs, and modals |
 | **Language** | `TypeScript 6` | Strict type safety across API responses, state contexts, and screens |
 | **Media & UI** | `expo-image`, `expo-video`, `react-native-svg` | Disk/memory image caching, trailers, SVG sentiment gauge, layout-matched skeletons |
@@ -263,7 +272,7 @@ Cineverse/
 │   │   ├── (auth)/              # login, signup (6-digit OTP), forgot-password
 │   │   ├── (tabs)/              # Discover (index), Calendar, Lounge, Library, Profile
 │   │   ├── browse/              # [category], top-100, monthly-ranking, following-activity
-│   │   ├── collection/[id].tsx  # Collection details & multi-column grid
+│   │   ├── collection/[id].tsx  # Collection details & grid
 │   │   ├── media/[id].tsx       # Movie/TV hero, trailer, seasons, sentiment gauge & reviews
 │   │   ├── person/[id].tsx      # Person bio, Known For & filmography
 │   │   ├── review/[id].tsx      # Review thread, optimistic like toggle & comments
@@ -353,29 +362,23 @@ npm run build:apk   # runs: eas build -p android --profile preview
 
 ---
 
-## ⛔ Strict Intellectual Property, Anti-Cloning & Commercial Use Notice
+## 📄 License & Terms of Use
 
-> [!CAUTION]
-> ### STRICTLY PROPRIETARY • NO CLONING • NO COMMERCIAL USE
+> [!NOTE]
+> ### Source-Available · Free to Clone & Learn · No Commercial Use
 > **All Rights Reserved (c) 2026 Himmat Mundhe — Cineverse.**
 >
-> This application, including all source code, backend APIs, UI/UX designs, custom logos, animations, and software architecture, is the **exclusive proprietary intellectual property** of the author.
+> You are welcome to **clone, fork, and run** this repository locally for personal learning, educational reference, and portfolio evaluation (please retain attribution notices).
 >
-> 1. **No Commercial Use**: You are **STRICTLY PROHIBITED** from using, deploying, monetizing, sublicensing, selling, or repackaging this codebase, either in whole or in part, for any commercial venture, freelance assignment, paid template, client app, or business service.
-> 2. **Prohibition on Cloning & Forking**: Cloning, copying, mirroring, scraping, reproducing, or hosting public or private forks of this repository as your own work is strictly forbidden without prior explicit written permission from the copyright owner.
-> 3. **No App Store Publishing**: You may **NOT** publish, submit, or distribute this application or any derivative version to Google Play Store, Apple App Store, F-Droid, or any digital marketplace.
-> 4. **Legal Enforcement**: Any unauthorized duplication, commercial exploitation, or copyright infringement will be met with immediate DMCA takedown actions and formal legal proceedings under applicable international copyright and intellectual property laws.
+> However, without prior written permission from the author, you may **not**:
+> 1. **Commercialize or Sell:** Use, deploy, host, monetize, sublicense, or repackage this codebase (in whole or in part) for any commercial product, client work, or paid template.
+> 2. **Publish to App Stores:** Submit or distribute compiled builds or reskinned versions of Cineverse to Google Play Store, Apple App Store, F-Droid, or any digital marketplace.
+> 3. **Claim Original Authorship:** Redistribute the project or its custom visual assets under your own name without attribution.
+
+Full license text is available in **[LICENSE](LICENSE)**.
 
 ---
 
-## 📄 License & Terms of Use
-
-This repository is governed by the **[PROPRIETARY & CONFIDENTIAL LICENSE](LICENSE)**.
-
-- Viewing of the source code is permitted for educational reference and project evaluation only.
-- Commercial usage, redistribution, and unauthorized cloning are strictly prohibited.
-- For licensing inquiries or written permissions, contact the repository owner ([himmatmundhe07](https://github.com/himmatmundhe07/Cineverse)).
-
 <div align="center">
-  <sub>Inspired by Moctale · Built with ❤️ by Himmat Mundhe for cinema lovers, binge-watchers, and clean mobile engineering.</sub>
+  <h3>Inspired by Moctale · Built with ❤️ by Himmat Mundhe for cinema lovers, binge-watchers, and clean mobile engineering.</h3>
 </div>
