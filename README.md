@@ -1,31 +1,50 @@
 <div align="center">
+
   <img src="./mobile/assets/cineverse_rainbow_logo_transparent_8k.png" alt="Cineverse Logo" width="420" />
 
-  <h3>Discover · Rate · Connect</h3>
-  <p>
-    <strong>A full-stack movie, web series, and anime discovery &amp; social tracking platform</strong> engineered with React Native (Expo SDK 58), Node.js, Express, MongoDB Atlas, and TMDB — tuned for real-world Indian &amp; global cinema, streaming spotlights, spoiler-safe reviews, and budget Android performance.
+  <h1>Cineverse — Social Movie, Series &amp; Anime Discovery</h1>
+
+  <p align="center">
+    <strong>Discover · Rate · Connect</strong><br />
+    A full-stack entertainment discovery and social tracking platform inspired by <strong>Moctale</strong>, crafted with React Native (Expo SDK 58), Node.js, Express, MongoDB Atlas, and TMDB.
   </p>
 
-  <p>
+  <p align="center">
     <a href="#-download-android-app"><img src="https://img.shields.io/badge/Download-Android%20APK-8B5CF6?style=for-the-badge&logo=android&logoColor=white" alt="Download APK" /></a>
-    <img src="https://img.shields.io/badge/Expo-SDK%2058-000020?style=for-the-badge&logo=expo&logoColor=white" alt="Expo SDK 58" />
-    <img src="https://img.shields.io/badge/React%20Native-0.88.1-61DAFB?style=for-the-badge&logo=react&logoColor=black" alt="React Native" />
-    <img src="https://img.shields.io/badge/TypeScript-6.0-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
-    <img src="https://img.shields.io/badge/Node.js-Express%204-339933?style=for-the-badge&logo=nodedotjs&logoColor=white" alt="Node.js Express" />
-    <img src="https://img.shields.io/badge/MongoDB-Atlas-47A248?style=for-the-badge&logo=mongodb&logoColor=white" alt="MongoDB Atlas" />
-    <img src="https://img.shields.io/badge/Email-Resend%20HTTPS-000000?style=for-the-badge&logo=resend&logoColor=white" alt="Resend HTTPS Email" />
+    <a href="#-tech-stack--architecture"><img src="https://img.shields.io/badge/Expo-SDK%2058-000020?style=for-the-badge&logo=expo&logoColor=white" alt="Expo SDK 58" /></a>
+    <a href="#-tech-stack--architecture"><img src="https://img.shields.io/badge/React%20Native-0.88.1-61DAFB?style=for-the-badge&logo=react&logoColor=black" alt="React Native" /></a>
+    <a href="#-tech-stack--architecture"><img src="https://img.shields.io/badge/TypeScript-6.0-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" /></a>
+    <a href="#-tech-stack--architecture"><img src="https://img.shields.io/badge/Node.js-Express%204-339933?style=for-the-badge&logo=nodedotjs&logoColor=white" alt="Node.js Express" /></a>
+    <a href="#-tech-stack--architecture"><img src="https://img.shields.io/badge/MongoDB-Atlas-47A248?style=for-the-badge&logo=mongodb&logoColor=white" alt="MongoDB Atlas" /></a>
+    <a href="#-what-problems-it-solves"><img src="https://img.shields.io/badge/Email-Resend%20HTTPS-000000?style=for-the-badge&logo=resend&logoColor=white" alt="Resend HTTPS Email" /></a>
+    <a href="#-strict-intellectual-property-anti-cloning--commercial-use-notice"><img src="https://img.shields.io/badge/License-Proprietary%20%2F%20All%20Rights%20Reserved-E07878?style=for-the-badge" alt="Proprietary License" /></a>
+    <a href="#-strict-intellectual-property-anti-cloning--commercial-use-notice"><img src="https://img.shields.io/badge/Commercial%20Use-Strictly%20Prohibited-D32F2F?style=for-the-badge" alt="No Commercial Use" /></a>
   </p>
 
-  <p>
-    <a href="#-download-android-app">📱 Download APK</a> •
-    <a href="#-app-screenshots">📸 Screenshots</a> •
-    <a href="#-what-cineverse-solves">🧩 What It Solves</a> •
-    <a href="#-core-features">🚀 Features</a> •
-    <a href="#-engineering--architecture">⚙️ Architecture</a> •
-    <a href="#-security-model">🔐 Security</a> •
-    <a href="#-local-setup--build">🛠️ Setup</a>
+  <p align="center">
+    <a href="#-download-android-app">Download APK</a> •
+    <a href="#-app-showcase--ui-gallery">Screenshots</a> •
+    <a href="#-features--user-benefits">Features</a> •
+    <a href="#-how-to-use-cineverse">How to Use</a> •
+    <a href="#-what-problems-it-solves">Engineering</a> •
+    <a href="#-tech-stack--architecture">Tech Stack</a> •
+    <a href="#-getting-started">Getting Started</a> •
+    <a href="#-license--terms-of-use">License</a>
   </p>
+
 </div>
+
+---
+
+## 🌟 Overview & Philosophy
+
+**Cineverse** is inspired by **Moctale** and built around a clear goal: **finding what to watch next and sharing real opinions should feel social, spoiler-safe, and fast.**
+
+Entertainment fans constantly bounce between static catalog sites, streaming apps, and review threads just to figure out what is trending, where it streams in India, or whether a movie is actually worth their weekend. Cineverse brings all of it into one responsive app:
+
+1. **Unified Cinema & OTT Discovery**: Track theatrical releases, upcoming drops, **BookMyShow / District** ticket links, and weekly spotlights across **Netflix, JioHotstar, Prime Video, Crunchyroll, and Sony LIV**.
+2. **Spoiler-Safe Social Opinions**: Rate titles using clear verdicts (*Skip It*, *Timepass*, *Go For It*, *Perfection*), inspect the SVG **Community Sentiment Gauge**, mask spoilers, and browse friends' collections.
+3. **Built for Real Devices & Cloud Tiers**: Engineered with multi-layer caching, aggregated `ETag` responses, HTTPS email OTP delivery (`cineverseapp.cv`), and automatic low-end Android adaptation.
 
 ---
 
@@ -50,91 +69,123 @@
 
 1. Download the `.apk` file from the Google Drive link above onto your Android phone.
 2. Open the downloaded file and allow **Install unknown apps** for your browser or file manager if prompted.
-3. Launch **Cineverse**, create an account (OTP delivered from `Cineverse <noreply@cineverseapp.cv>`), and start tracking titles.
+3. Launch **Cineverse**, sign up with your email (6-digit OTP delivered from `Cineverse <noreply@cineverseapp.cv>`), and start exploring.
 
 </details>
 
 ---
 
-## 🎯 What Cineverse Is
+## 📸 App Showcase & UI Gallery
 
-**Cineverse** is a mobile-first entertainment companion built to answer three daily questions for cinema lovers:
-1. **What's worth watching right now** across theaters and Indian/global streaming platforms?
-2. **When is an upcoming movie or show actually releasing** (theatrical vs. OTT drop)?
-3. **What does the community really think** — with spoiler-masked reviews, verdict gauges, and friends' watchlists instead of noisy spam?
+All screenshots below are captured directly from real Android device testing.
 
-Unlike static catalog clones, Cineverse connects a **React Native (Expo Router)** mobile client with a **Node.js / MongoDB Atlas** backend featuring algorithmic community buzz scoring, two-layer caching, background release-notification crons, and responsive phone/tablet/desktop layouts.
-
----
-
-## 📸 App Screenshots
-
+### 1. Discover Dashboard & OTT Spotlights
 <table>
   <tr>
-    <td align="center" width="33%">
-      <strong>Home — Most Interested &amp; Talk Of The Town</strong><br />
-      <img src="./mobile/assets/WhatsApp%20Image%202026-12-11%20at%205.18.00%20PM.jpeg" alt="Home Dashboard Most Interested and Talk Of The Town" width="220" /><br />
-      <sub>Live community hype rails &amp; curated carousel</sub>
+    <td width="33%" align="center">
+      <img src="./mobile/assets/WhatsApp%20Image%202026-12-11%20at%205.18.00%20PM.jpeg" alt="Home Dashboard Most Interested and Talk Of The Town" width="230" /><br />
+      <b>01. Most Interested &amp; Talk Of The Town</b><br />
+      <i>Live community hype counters and algorithmic buzz carousel updated automatically.</i>
     </td>
-    <td align="center" width="33%">
-      <strong>Home — Editor's Pick Of The Week</strong><br />
-      <img src="./mobile/assets/WhatsApp%20Image%202026-12-11%20at%205.18.03%20PM.jpeg" alt="Home Dashboard Editor's Pick Of The Week" width="220" /><br />
-      <sub>Editorial spotlight with quick save action</sub>
+    <td width="33%" align="center">
+      <img src="./mobile/assets/WhatsApp%20Image%202026-12-11%20at%205.18.03%20PM.jpeg" alt="Home Dashboard Editor's Pick Of The Week" width="230" /><br />
+      <b>02. Editor's Pick Of The Week</b><br />
+      <i>Curated hero card with release metadata, quick watchlist action, and detail deep-link.</i>
     </td>
-    <td align="center" width="33%">
-      <strong>Home — OTT Platform Spotlights</strong><br />
-      <img src="./mobile/assets/WhatsApp%20Image%202026-12-11%20at%205.18.03%20PM%20(1).jpeg" alt="Home Dashboard OTT Spotlights" width="220" /><br />
-      <sub>JioHotstar, Prime Video &amp; Crunchyroll rails</sub>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="33%">
-      <strong>Global Multi-Entity Search</strong><br />
-      <img src="./mobile/assets/WhatsApp%20Image%202026-12-11%20at%205.18.04%20PM.jpeg" alt="Global Multi-Entity Search" width="220" /><br />
-      <sub>Search across Content, Collections, Cast &amp; Users</sub>
-    </td>
-    <td align="center" width="33%">
-      <strong>Browse By Discovery Hub</strong><br />
-      <img src="./mobile/assets/WhatsApp%20Image%202026-12-11%20at%205.18.05%20PM%20(2).jpeg" alt="Browse By Discovery Hub" width="220" /><br />
-      <sub>Rankings, Genres, Anime, Franchises &amp; Activity</sub>
-    </td>
-    <td align="center" width="33%">
-      <strong>Release Calendar</strong><br />
-      <img src="./mobile/assets/WhatsApp%20Image%202026-12-11%20at%205.18.05%20PM.jpeg" alt="Release Calendar" width="220" /><br />
-      <sub>Released, Today &amp; Upcoming in Theatres or OTT</sub>
+    <td width="33%" align="center">
+      <img src="./mobile/assets/WhatsApp%20Image%202026-12-11%20at%205.18.03%20PM%20(1).jpeg" alt="Home Dashboard OTT Spotlights" width="230" /><br />
+      <b>03. Weekly OTT Spotlights</b><br />
+      <i>Deduplicated streaming rails for JioHotstar, Prime Video, Crunchyroll, Netflix &amp; Sony LIV.</i>
     </td>
   </tr>
+</table>
+
+### 2. Search, Discovery Hub & Release Calendar
+<table>
   <tr>
-    <td align="center" width="33%">
-      <strong>Cast Profile — Robert Downey Jr.</strong><br />
-      <img src="./mobile/assets/WhatsApp%20Image%202026-12-11%20at%205.18.04%20PM%20(1).jpeg" alt="Person Profile Robert Downey Jr." width="220" /><br />
-      <sub>Biography, social links &amp; Known For filmography</sub>
+    <td width="33%" align="center">
+      <img src="./mobile/assets/WhatsApp%20Image%202026-12-11%20at%205.18.04%20PM.jpeg" alt="Global Multi-Entity Search" width="230" /><br />
+      <b>04. Global Multi-Entity Search</b><br />
+      <i>Switch seamlessly across Content, Collections, Cast &amp; Crew, and Community Users.</i>
     </td>
-    <td align="center" width="33%">
-      <strong>Creator Profile — S. S. Rajamouli</strong><br />
-      <img src="./mobile/assets/WhatsApp%20Image%202026-12-11%20at%205.18.04%20PM%20(2).jpeg" alt="Person Profile S. S. Rajamouli" width="220" /><br />
-      <sub>Director metadata, links &amp; credits explorer</sub>
+    <td width="33%" align="center">
+      <img src="./mobile/assets/WhatsApp%20Image%202026-12-11%20at%205.18.05%20PM%20(2).jpeg" alt="Browse By Discovery Hub" width="230" /><br />
+      <b>05. Browse By Discovery Hub</b><br />
+      <i>Explore Monthly Rankings, Top 100, Following Activity, Genres, Anime, and Franchises.</i>
     </td>
-    <td align="center" width="33%">
-      <strong>My Account &amp; Profile</strong><br />
-      <img src="./mobile/assets/WhatsApp%20Image%202026-12-11%20at%205.18.05%20PM%20(1).jpeg" alt="My Account and Profile" width="220" /><br />
-      <sub>Unified header, stats, favorite genres &amp; watchlist</sub>
+    <td width="33%" align="center">
+      <img src="./mobile/assets/WhatsApp%20Image%202026-12-11%20at%205.18.05%20PM.jpeg" alt="Release Calendar" width="230" /><br />
+      <b>06. Release Calendar</b><br />
+      <i>Filter Released, Today, and Upcoming titles by Movies, Shows, In Theatres, or On OTT.</i>
+    </td>
+  </tr>
+</table>
+
+### 3. Cast / Creator Profiles & User Account
+<table>
+  <tr>
+    <td width="33%" align="center">
+      <img src="./mobile/assets/WhatsApp%20Image%202026-12-11%20at%205.18.04%20PM%20(1).jpeg" alt="Person Profile Robert Downey Jr." width="230" /><br />
+      <b>07. Actor Profile — Robert Downey Jr.</b><br />
+      <i>Biography, IMDb / social external links, Known For strip, and full filmography credits.</i>
+    </td>
+    <td width="33%" align="center">
+      <img src="./mobile/assets/WhatsApp%20Image%202026-12-11%20at%205.18.04%20PM%20(2).jpeg" alt="Person Profile S. S. Rajamouli" width="230" /><br />
+      <b>08. Director Profile — S. S. Rajamouli</b><br />
+      <i>Department tags, birthplace, alternate names, and interactive credit cards.</i>
+    </td>
+    <td width="33%" align="center">
+      <img src="./mobile/assets/WhatsApp%20Image%202026-12-11%20at%205.18.05%20PM%20(1).jpeg" alt="My Account and Profile" width="230" /><br />
+      <b>09. My Account &amp; Profile</b><br />
+      <i>Unified Cineverse header, review/follower counters, favorite genre tags, and Interested In rail.</i>
     </td>
   </tr>
 </table>
 
 ---
 
+## 💎 Features & User Benefits
+
+| Feature | What It Does | How It Helps You |
+| :--- | :--- | :--- |
+| **🔥 Talk Of The Town & Most Interested** | Ranks titles every 6 hours using weighted buzz (`views`, `likes`, `comments`, `interests`, `watchlist`) and tracks upcoming hype by timeframe. | Instantly see what people are genuinely excited about without scrolling endless generic lists. |
+| **📺 Streaming & Ticket Spotlights** | Curates weekly platform rails for Netflix, JioHotstar, Prime Video, Crunchyroll, Sony LIV, plus BookMyShow & District ticketing. | Stop checking five different apps just to find where a movie is streaming or playing nearby. |
+| **🎯 Verdict Gauge & Spoiler Reviews** | Replaces vague 10-star clutter with 4 clear verdicts (*Skip It*, *Timepass*, *Go For It*, *Perfection*), SVG sentiment meter, and spoiler toggles. | Get an honest consensus in one glance without getting plot twists spoiled. |
+| **📅 Theatrical & OTT Calendar** | Splits *Released*, *Today*, and *Upcoming* drops with *In Theatres* / *On OTT* filters and release alerts. | Never miss a theatrical premiere or OTT drop date for movies you marked Interested. |
+| **📚 Synchronized Personal Library** | Manages custom Collections (public/private + saved), Watch Later priorities (`ASAP`, `Weekend`, `Someday`), and Watch History. | Keep every watchlist, binge queue, and custom marathon list synced across screens. |
+| **🔎 4-Way Global Search** | Searches Content, Custom Collections, Cast & Crew, and Users from one unified bar with recent history. | Jump straight to a director's filmography, a friend's profile, or a curated list in seconds. |
+| **⚡ Low-End Android Auto-Tuning** | Detects device RAM/year-class at launch to scale TMDB image sizes, `FlatList` windowing, and splash video decoding. | Smooth scrolling and fast startup even on 2–3 GB RAM Android phones. |
+| **🔐 Verified OTP Auth & API Protection** | Delivers styled OTP emails over HTTPS (`cineverseapp.cv`), enforces JWT session versioning, rate limits, and blocks raw browser API scraping. | Reliable account verification on cloud hosting with strong security out of the box. |
+
+---
+
+## 📖 How to Use Cineverse
+
+```mermaid
+flowchart LR
+    A["Sign Up via Email OTP"] --> B["Explore Discover & Spotlights"]
+    B --> C["Track Calendar & Watchlist"]
+    C --> D["Rate with Verdicts & Reviews"]
+    D --> E["Curate Collections & Follow Friends"]
+```
+
+1. **Create Your Account**: Register with your email and verify using the 6-digit OTP sent via `noreply@cineverseapp.cv` (or sign in with Google), then pick your favorite genres.
+2. **Browse What's Trending**: Open the **Discover** tab to explore *Most Interested*, *Talk Of The Town*, *Editor's Pick*, and weekly OTT spotlights, or tap the grid icon for the **Browse By** hub.
+3. **Check Release Dates**: Visit the **Calendar** tab to switch between *Released*, *Today*, and *Upcoming* titles filtered by theatres or streaming platforms.
+4. **Save & Organize**: On any movie or series page, add it to **Watchlist** (with urgency tags), mark **Watched**, tap **Interested** for release notifications, or save it to a custom **Collection**.
+5. **Share Verdicts**: Post a spoiler-safe review with a verdict rating, join discussion threads in **Lounge**, and track your activity heatmap on your **Profile**.
+
+---
+
 ## 🧩 What Problems It Solves
 
-### 1. Fragmented Release & Streaming Discovery
-Movie fans bounce between TMDB/IMDb, streaming apps, and ticketing portals to check where a title is playing or when it drops. Cineverse brings theatrical dates, multi-season TV schedules, **BookMyShow / District** booking links, and weekly Indian OTT spotlights (**Netflix, JioHotstar, Prime Video, Crunchyroll, Sony LIV**) into one clean interface.
+<details>
+<summary><strong>⚙️ Expand Engineering Deep Dive (Cold Starts, Caching, Cloud SMTP, Device Tiers &amp; Responsive Layouts)</strong></summary>
 
-### 2. Cold-Start Waterfalls on Free-Tier Cloud Hosting
-Free Render instances (`512 MB` RAM) spin down after inactivity, meaning a naive multi-request mobile launch fails with `15s` timeouts or overwhelms memory.
-- **How Cineverse solves it:**
-  - **Smart Early-Exit Splash + 0ms Wake-Up:** [app/_layout.tsx](mobile/app/_layout.tsx) fires an immediate `55s`-timeout `GET /api/health` wake-up call while reading any cached `AsyncStorage` home snapshot (`getCachedHomeSnapshot`), dismissing the splash after a `1.8s` branding window once ready (capped at `7.5s`).
-  - **Single Aggregated Home Endpoint:** `GET /api/discover/home` batches *Most Interested*, *Talk of the Town*, *Editor's Pick*, *Weekly OTT Spotlights*, and unread notification counts in parallel (`Promise.allSettled`), trims payloads to slim card fields, applies built-in `zlib` gzip compression (`> 1 KB`), and returns SHA-1 **`ETag` (`304 Not Modified`)** when nothing changed.
+### 1. Cold-Start Waterfalls on Free-Tier Cloud Hosting (`512 MB` RAM)
+Free Render instances spin down after inactivity, causing naive parallel mobile startup requests to fail on short timeouts or spike server memory.
+- **Smart Early-Exit Splash + `0ms` Wake-Up:** [app/_layout.tsx](mobile/app/_layout.tsx) fires a `55s`-timeout `GET /api/health` wake-up request immediately on launch while reading any cached `AsyncStorage` snapshot, dismissing the splash after a `1.8s` branding window once ready (hard-capped at `7.5s`).
+- **Single Aggregated Home Endpoint:** `GET /api/discover/home` batches *Most Interested*, *Talk of the Town*, *Editor's Pick*, *Weekly OTT Spotlights*, and unread notification count in parallel (`Promise.allSettled`), trims payloads to slim card fields, applies built-in `zlib` gzip (`> 1 KB`), and returns SHA-1 **`ETag` (`304 Not Modified`)** when unchanged.
 
 ```mermaid
 flowchart LR
@@ -150,25 +201,24 @@ flowchart LR
     H --> J["Gzipped Slim JSON -> AsyncStorage"]
 ```
 
-### 3. Blocked Outbound SMTP Ports on Cloud Hosts
-Render's free tier blocks outbound SMTP ports (`25`, `465`, `587`), causing `nodemailer` Gmail connections to hang or time out.
-- **How Cineverse solves it:** [emailService.js](server/src/services/emailService.js) delivers styled HTML **Signup OTP**, **Password Reset**, and **Welcome** emails over HTTPS (`443`) using **Resend** (with **Brevo** fallback) from a custom DNS-verified domain (`Cineverse <noreply@cineverseapp.cv>`), keeping `nodemailer` strictly as a local development fallback.
+### 2. Blocked Outbound SMTP Ports on Cloud Hosts
+Render free tier blocks outbound SMTP ports (`25`, `465`, `587`), causing `nodemailer` Gmail connections to hang.
+- [emailService.js](server/src/services/emailService.js) delivers styled HTML **Signup OTP**, **Password Reset**, and **Welcome** emails over HTTPS (`443`) using **Resend** (with **Brevo** fallback) from `Cineverse <noreply@cineverseapp.cv>`, keeping `nodemailer` strictly as a local development fallback.
 
-### 4. Low-End Android Stutter vs. High-DPI Image Clarity
-Decoding `1080p` splash videos and oversized images crashes or stutters 2–3 GB Android phones, while tiny `w185` thumbnails look blurry on modern displays.
-- **How Cineverse solves it:** [deviceTier.ts](mobile/src/utils/deviceTier.ts) computes `DEVICE_PROFILE` once via `expo-device`:
+### 3. Low-End Android Stutter vs. High-DPI Image Clarity
+[deviceTier.ts](mobile/src/utils/deviceTier.ts) computes `DEVICE_PROFILE` once via `expo-device`:
 
 | Capability | Low-End Android (`<= 3.5 GB` RAM or `<= 2019`) | Standard / Flagship Devices |
 | --- | --- | --- |
-| **List Poster Size** | `w342` | `w500` |
-| **Detail Poster Size** | `w500` | `w780` |
+| **List Poster / Detail Poster** | `w342` / `w500` | `w500` / `w780` |
 | **Backdrop Size** | `w780` | `w1280` |
-| **Splash Reveal** | Static dark logo reveal (`1200ms`, zero video decoder RAM spike) | `1080p` MP4 reveal video |
-| **FlatList Window / Fade** | `windowSize={3}` / `0ms` instant paint | `windowSize={5}` / `150ms` smooth fade |
+| **Splash Reveal** | Static dark logo reveal (`1200ms`, zero MP4 decoder RAM spike) | `1080p` MP4 reveal video |
+| **FlatList Window / Image Fade** | `windowSize={3}` / `0ms` instant paint | `windowSize={5}` / `150ms` smooth fade |
 
-### 5. Tablet & Desktop Layout Breakage
-Static `Dimensions.get('window')` calculations break when windows resize or open on tablets/desktops.
-- **How Cineverse solves it:** [responsive.ts](mobile/src/utils/responsive.ts) uses live `useWindowDimensions()` hooks to adapt column grids (`2` phone / `3` tablet / `4` desktop), scale Collection cards (`1` / `2` / `3` columns), center all screens within `1140px`, and dynamically adjust the Movie/TV hero backdrop and overlapping poster proportions.
+### 4. Tablet & Desktop Layout Scaling
+[responsive.ts](mobile/src/utils/responsive.ts) uses live `useWindowDimensions()` hooks to adapt poster grids (`2` phone / `3` tablet / `4` desktop), scale Collection cards (`1` / `2` / `3` columns), center all screens within `1140px`, and dynamically size the Movie/TV hero backdrop and overlapping poster.
+
+</details>
 
 ---
 
@@ -190,56 +240,24 @@ Static `Dimensions.get('window')` calculations break when windows resize or open
 
 ---
 
-## 🚀 Core Features
+## 🛠️ Tech Stack & Architecture
 
-- **🔥 Discover Dashboard & Algorithmic Feeds:**
-  - *Most Interested* upcoming hype tracker (`This Week`, `This Month`, `This Quarter`, `This Year`, `All Time`).
-  - *Talk Of The Town* weighted buzz ranking updated automatically every 6 hours.
-  - *Editor's Pick Of The Week* and deduplicated *Weekly OTT Spotlights* (ensuring titles don't repeat across platforms in the same week via `OttFeaturedHistory`).
-- **🔎 Browse Directories & Multi-Entity Search:**
-  - Dedicated screens for `Top 100`, `Monthly Ranking`, `Following Activity`, Categories, Genres, Countries, Languages, Franchises, and multi-filter bottom sheet.
-  - Unified Global Search across **Movies/Shows/Anime**, **Collections**, **People**, and **Users**.
-- **🎬 Deep Media, TV Seasons & Community Verdicts:**
-  - Hero backdrop, official trailer playback, interactive cast & crew carousels, full TV season/episode explorer, and Indian theater ticketing links.
-  - Custom SVG **Community Sentiment Gauge** aggregating user verdicts (*Skip It*, *Timepass*, *Go For It*, *Perfection*), plus spoiler-masked reviews, optimistic like/unlike toggles, and comment threads.
-- **📅 Release Calendar & Synchronized Library:**
-  - Chronological *Released*, *Today*, and *Upcoming* schedule with *In Theatres* / *On OTT* filters and month/year picker.
-  - Bi-directional state sync via `UserActivityContext` across **Custom Collections** (public/private + saved), **Watch Later** (with `ASAP` / `Weekend` / `Someday` priorities), and **Watch History**.
-- **👤 Profiles, Contributions & Release Alerts:**
-  - User profile stats, followers/following lists, interactive **Review Calendar** heatmap, metadata **Contributions** tracker, and 6-hour release-alert cron notifications (`notifications.tsx` & `notification-settings.tsx`).
-
----
-
-## 🛠️ Tech Stack
-
-| Layer | Technologies |
-| --- | --- |
-| **Mobile App** | React Native `0.88.1`, Expo SDK `~58.0.26`, React `19.3.0`, TypeScript `~6.0.3`, Expo Router `~58.0.32` |
-| **UI & Media** | `expo-image` (`memory-disk` caching), `expo-video`, `expo-linear-gradient`, `expo-splash-screen`, `react-native-svg`, `@expo/vector-icons`, `@expo-google-fonts/inter`, unified `AppHeader`, layout-matched animated skeletons |
-| **Client State & Storage** | Custom `fetch` + `AbortController` `ApiClient` (GET deduplication, `ETag` / `304`, configurable `timeoutMs`), `AuthContext`, `UserActivityContext`, `expo-secure-store`, `AsyncStorage`, `expo-device`, `expo-notifications` |
-| **Backend API** | Node.js `24` (ESM), Express `^4.21.2`, MongoDB Atlas + Mongoose `^8.9.5` (13 models) |
-| **Caching & Jobs** | `node-cache` (`maxKeys: 400`, `checkperiod: 120`), MongoDB TTL cache schemas, built-in `zlib` gzip, `node-cron` (6h notification & Talk of the Town schedulers) |
-| **Email & APIs** | Resend HTTPS REST API (`cineverseapp.cv`) + Brevo fallback + `nodemailer` dev fallback, TMDB API v3/v4 |
-| **Deployment & Builds** | Render Web Service (`cineverse-eu3r.onrender.com`), EAS Build (`--profile preview` APK & `--profile production` AAB) |
-
----
-
-## 🔐 Security Model
-
-- **Authenticated Data API:** All `/api/discover/*`, `/api/movies/*`, `/api/social/*`, `/api/notifications/*`, and `/api/auth/stats` routes require a valid JWT (`protect` middleware with `tokenVersion` session revocation).
-- **Direct Browser Navigation Guard:** Blocks top-level browser address-bar scraping (`Sec-Fetch-Mode: navigate` → `403`) on API endpoints while allowing `/`, `/api/health`, mobile `fetch`, and allowed browser CORS calls.
-- **Transport & Payload Hardening:** `app.set('trust proxy', 1)` for accurate client IPs behind Render, `helmet`, `ALLOWED_ORIGINS` CORS whitelist for browser clients, `100kb` JSON/urlencoded limits, and recursive NoSQL injection sanitizer stripping keys starting with `$` or containing `.`.
-- **Rate Limiting:** Auth brute-force & OTP limiters (`15 req / 15m`, `10 verify / 10m`, `5 resend / 15m`), catalog/discover read limiter (`120 req / min`), and social write limiter (`30 writes / 10m`).
-
----
-
-## ⚙️ Engineering & Architecture
+| Layer | Technology | Details |
+| --- | --- | --- |
+| **Mobile Framework** | `React Native 0.88.1` & `React 19.3.0` | Cross-platform UI with phone, tablet, and desktop responsiveness |
+| **Runtime & Routing** | `Expo SDK 58` & `Expo Router` | Typed file-based navigation with nested stacks, tabs, and modals |
+| **Language** | `TypeScript 6` | Strict type safety across API responses, state contexts, and screens |
+| **Media & UI** | `expo-image`, `expo-video`, `react-native-svg` | Disk/memory image caching, trailers, SVG sentiment gauge, layout-matched skeletons |
+| **Client State & Auth** | `AuthContext`, `UserActivityContext`, `ApiClient` | Request deduplication, `ETag`/`304`, `expo-secure-store`, `AsyncStorage` |
+| **Backend API** | `Node.js 24` (ESM) & `Express 4` | Modular controllers, JWT `protect` middleware, built-in `zlib` gzip |
+| **Database & Cache** | `MongoDB Atlas` (`Mongoose 8`) & `node-cache` | 13 Mongoose schemas + capped RAM cache (`maxKeys: 400`, `checkperiod: 120`) |
+| **Email & Jobs** | `Resend` HTTPS API, `Brevo`, `node-cron` | Verified `cineverseapp.cv` OTP/reset emails + 6-hour buzz & release crons |
 
 <details>
-<summary><strong>📁 Expand Complete Project Structure &amp; Data Models</strong></summary>
+<summary><strong>📁 Expand Project Structure &amp; API Route Groups</strong></summary>
 
 ```text
-Moctale_lite/
+Cineverse/
 ├── mobile/
 │   ├── app/
 │   │   ├── (auth)/              # login, signup (6-digit OTP), forgot-password
@@ -253,7 +271,7 @@ Moctale_lite/
 │   │   ├── notifications.tsx    # Notification center & notification-settings.tsx
 │   │   ├── search.tsx           # Global multi-category search
 │   │   └── _layout.tsx          # Cold-start /api/health ping + early-exit splash shell
-│   ├── assets/                  # Adaptive & legacy icons, 1080p intro MP4, OTT & booking logos
+│   ├── assets/                  # App icons, 1080p intro MP4, OTT/ticketing logos & UI screenshots
 │   ├── src/
 │   │   ├── api/client.ts        # Fetch ApiClient (JWT, ETag/304, GET dedupe, timeouts)
 │   │   ├── components/          # account, common, discovery, home, skeletons, splash, ui
@@ -279,8 +297,6 @@ Moctale_lite/
         └── index.js             # Express bootstrap, gzip, security guards & health endpoints
 ```
 
-### API Route Groups
-
 | Route Prefix | Auth | Summary |
 | --- | --- | --- |
 | `GET /` & `GET /api/health` | Public | Render boot probes & MongoDB readiness check |
@@ -294,7 +310,15 @@ Moctale_lite/
 
 ---
 
-## 🛠️ Local Setup & Build
+## 🔒 Security & Privacy
+
+- **Authenticated Data API:** All `/api/discover/*`, `/api/movies/*`, `/api/social/*`, `/api/notifications/*`, and `/api/auth/stats` routes require a valid JWT (`protect` middleware with `tokenVersion` session revocation).
+- **Direct Browser Navigation Guard:** Blocks top-level browser address-bar scraping (`Sec-Fetch-Mode: navigate` → `403`) on API endpoints while allowing `/`, `/api/health`, mobile `fetch`, and allowed CORS origins.
+- **Payload & Rate Hardening:** `app.set('trust proxy', 1)` behind Render, `helmet`, `ALLOWED_ORIGINS` CORS whitelist, `100kb` JSON/urlencoded body limits, recursive NoSQL key sanitization (`$` / `.` stripping), auth/OTP limiters, catalog read limits (`120 req/min`), and social write limits (`30 writes/10m`).
+
+---
+
+## 🚀 Getting Started
 
 ### Prerequisites
 - **Node.js** `v20+` (production runs on Node `24`)
@@ -302,12 +326,13 @@ Moctale_lite/
 - **TMDB** Read Access Token (`TMDB_READ_ACCESS_TOKEN`)
 - **Resend** or **Brevo** API key for production email delivery (or Gmail App Password for local dev)
 
-### 1. Start the Backend (`server/`)
+### 1. Clone & Start the Backend (`server/`)
 ```bash
-cd server
+git clone https://github.com/himmatmundhe07/Cineverse.git
+cd Cineverse/server
 npm install
 cp .env.example .env
-# Configure MONGO_URI, JWT_SECRET, TMDB_READ_ACCESS_TOKEN, and RESEND_API_KEY + EMAIL_FROM (or EMAIL_USER / EMAIL_PASS)
+# Configure MONGO_URI, JWT_SECRET, TMDB_READ_ACCESS_TOKEN, and RESEND_API_KEY + EMAIL_FROM
 npm run dev
 ```
 
@@ -320,14 +345,37 @@ cp .env.example .env
 npx expo start
 ```
 
-### 3. Build Android APK (`mobile/`)
+### 3. Type-Check & Build Android APK (`mobile/`)
 ```bash
-cd mobile
+npx tsc --noEmit
 npm run build:apk   # runs: eas build -p android --profile preview
 ```
 
 ---
 
-## 📜 License
+## ⛔ Strict Intellectual Property, Anti-Cloning & Commercial Use Notice
 
-Licensed under the **MIT License**.
+> [!CAUTION]
+> ### STRICTLY PROPRIETARY • NO CLONING • NO COMMERCIAL USE
+> **All Rights Reserved (c) 2026 Himmat Mundhe — Cineverse.**
+>
+> This application, including all source code, backend APIs, UI/UX designs, custom logos, animations, and software architecture, is the **exclusive proprietary intellectual property** of the author.
+>
+> 1. **No Commercial Use**: You are **STRICTLY PROHIBITED** from using, deploying, monetizing, sublicensing, selling, or repackaging this codebase, either in whole or in part, for any commercial venture, freelance assignment, paid template, client app, or business service.
+> 2. **Prohibition on Cloning & Forking**: Cloning, copying, mirroring, scraping, reproducing, or hosting public or private forks of this repository as your own work is strictly forbidden without prior explicit written permission from the copyright owner.
+> 3. **No App Store Publishing**: You may **NOT** publish, submit, or distribute this application or any derivative version to Google Play Store, Apple App Store, F-Droid, or any digital marketplace.
+> 4. **Legal Enforcement**: Any unauthorized duplication, commercial exploitation, or copyright infringement will be met with immediate DMCA takedown actions and formal legal proceedings under applicable international copyright and intellectual property laws.
+
+---
+
+## 📄 License & Terms of Use
+
+This repository is governed by the **[PROPRIETARY & CONFIDENTIAL LICENSE](LICENSE)**.
+
+- Viewing of the source code is permitted for educational reference and project evaluation only.
+- Commercial usage, redistribution, and unauthorized cloning are strictly prohibited.
+- For licensing inquiries or written permissions, contact the repository owner ([himmatmundhe07](https://github.com/himmatmundhe07/Cineverse)).
+
+<div align="center">
+  <sub>Inspired by Moctale · Built with ❤️ by Himmat Mundhe for cinema lovers, binge-watchers, and clean mobile engineering.</sub>
+</div>
