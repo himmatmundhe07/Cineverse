@@ -559,7 +559,19 @@ export const updateUserProfile = async (req, res) => {
     if (picture === null || picture === '') {
       user.picture = '';
     } else if (typeof picture === 'string' && picture.trim()) {
-      user.picture = picture.trim();
+      const cleanPicture = picture.trim();
+      if (cleanPicture !== user.picture) {
+        const isValidImageUrl =
+          /^https?:\/\//i.test(cleanPicture) ||
+          /^data:image\/(jpeg|jpg|png|webp);base64,/i.test(cleanPicture);
+        if (!isValidImageUrl) {
+          return res.status(400).json({
+            success: false,
+            message: 'Invalid profile picture format. Please choose a JPEG, PNG, or WebP image.',
+          });
+        }
+        user.picture = cleanPicture;
+      }
     }
     if (age === null || age === '') {
       user.age = undefined;

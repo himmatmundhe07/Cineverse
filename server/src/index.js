@@ -68,7 +68,14 @@ app.use(
   })
 );
 app.use(morgan('dev'));
-app.use(express.json({ limit: '100kb' }));
+const defaultJsonParser = express.json({ limit: '100kb' });
+const profileJsonParser = express.json({ limit: '5mb' });
+app.use((req, res, next) => {
+  if (req.method === 'PUT' && req.path.replace(/\/+$/, '') === '/api/auth/profile') {
+    return profileJsonParser(req, res, next);
+  }
+  return defaultJsonParser(req, res, next);
+});
 app.use(express.urlencoded({ extended: true, limit: '100kb' }));
 app.use((req, res, next) => {
   sanitizeInPlace(req.body);
@@ -180,6 +187,17 @@ app.use('/api/notifications', notificationRoutes);
 
 // Social, Review & Watchlist Routes
 app.use('/api/social', socialWriteLimiter, socialRoutes);
+
+// Return clean JSON errors for oversized payloads (e.g., > 5MB avatar uploads)
+app.use((err, req, res, next) => {
+  if (err?.type === 'entity.too.large' || err?.status === 413) {
+    return res.status(413).json({
+      success: false,
+      message: 'Image payload is too large. Please choose a smaller photo (under 5 MB).',
+    });
+  }
+  return next(err);
+});
 
 // Initialize background movie notification cron
 initMovieNotificationCron();

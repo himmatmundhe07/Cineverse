@@ -90,7 +90,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
       const result = await ImagePicker.launchCameraAsync({
         allowsEditing: true,
         aspect: [1, 1],
-        quality: 0.45,
+        quality: 0.35,
         base64: true,
       });
       if (!result.canceled && result.assets && result.assets[0]) {
@@ -117,7 +117,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
         mediaTypes: ['images'],
         allowsEditing: true,
         aspect: [1, 1],
-        quality: 0.45,
+        quality: 0.35,
         base64: true,
       });
       if (!result.canceled && result.assets && result.assets[0]) {
